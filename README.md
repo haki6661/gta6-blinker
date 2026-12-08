@@ -38,12 +38,12 @@ curl -s -X POST "http://<Server-IP>:19113/api/payload/send?host=<PS5-IP>&port=90
 ```
 
 **Einmal laden schaltet ein, noch einmal laden schaltet aus.** Die Konsole meldet, was passiert ist
-(„Blinker an, ab 45 m" bzw. „Blinker aus"). Läuft GTA 6 noch nicht, wartet das Payload bis zu zehn
+(„Blinker an, ab 110 m" bzw. „Blinker aus"). Läuft GTA 6 noch nicht, wartet das Payload bis zu zehn
 Minuten darauf.
 
 | | |
 |---|---|
-| Schwelle | Steht in `/data/gta6-blinker/meter` eine Zahl, gilt sie als Entfernung in Metern, ab der geblinkt wird. Ohne Datei: 45 m. Eine **0** schaltet immer aus |
+| Schwelle | Steht in `/data/gta6-blinker/meter` eine Zahl, gilt sie als Entfernung in Metern, ab der geblinkt wird. Ohne Datei: 110 m — das Navi kündigt bei 130 bis 145 m an, es wird also fast so früh geblinkt, wie das Spiel die Anweisung zeigt. Eine **0** schaltet immer aus |
 | Protokoll | `/data/gta6-blinker/blinker.log` |
 | Schonfrist | Ein frisch gestartetes GTA 6 wird erst nach 120 s angefasst — zu frühes Lesen hat das Spiel in Vorversuchen reproduzierbar abstürzen lassen |
 | Beenden des Spiels | Der Mod ist danach weg, das Spiel ist nicht verändert. Nichts wird auf der Konsole dauerhaft gespeichert |

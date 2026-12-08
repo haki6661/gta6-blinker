@@ -10,7 +10,7 @@
  * Einmal laden schaltet ein, noch einmal laden schaltet aus.
  *
  * Steht in /data/gta6-blinker/meter eine Zahl, gilt die als Entfernung in Metern, ab der geblinkt
- * wird (Standard 45). 0 schaltet aus.
+ * wird (Standard 110). 0 schaltet aus.
  */
 #include <errno.h>
 #include <stdarg.h>
@@ -34,7 +34,7 @@
 #define OUT_DIR  "/data/gta6-blinker"
 #define OUT_LOG  OUT_DIR "/blinker.log"
 #define METER_FILE OUT_DIR "/meter"
-#define SCHWELLE_STD 45.0f
+#define SCHWELLE_STD 110.0f
 
 /* Alle Adressen absolut. GTA 6 01.002.001 laedt fest nach 0x400000; das wird geprueft. */
 #define IMG_BASE    0x00400000ULL
