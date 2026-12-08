@@ -4,8 +4,8 @@ Blinker nach dem Navi für **GTA 6** auf der gejailbreakten PS5.
 
 Sagt das Navi „links abbiegen" oder „rechts abbiegen", setzt das Spiel selbst den passenden
 Blinker des Fahrzeugs, in dem man sitzt. Kein Tastendruck, keine Automatisierung von außen: der
-Mod ist ein kleines Stück Code **im Spiel**, das jeden Bildaufbau die Navi-Anzeige liest und den
-Blinker entsprechend schaltet.
+Mod ist ein kleines Stück Code **im Spiel**, das die Navi-Anzeige mitliest und den Blinker über
+dieselbe Spielfunktion schaltet, die das Spiel selbst dafür benutzt.
 
 Nach dem Einspielen braucht es kein laufendes Payload mehr. Der Mod hängt im Spiel und arbeitet
 allein, bis GTA 6 beendet wird.
@@ -14,7 +14,7 @@ allein, bis GTA 6 beendet wird.
 |---|---|
 | Spielversion | **01.002.001** — alle Adressen stehen fest, andere Versionen gehen nicht |
 | Konsole | PS5 mit Jailbreak und `elfldr` (Port 9021) |
-| Stand | 08.12.2026 |
+| Stand | 08.12.2026 — gebaut und geprüft, im Fahrbetrieb noch nicht erprobt |
 
 ## Bauen
 
@@ -90,24 +90,46 @@ gar nicht benutzt, sondern selbst in ein Global greift:
 ```
 
 Dieser Weg wurde **lesend nachgerechnet** und gegen den Fahrzeugzeiger geprüft, den dasselbe
-Spiel über drei echte Funktionsaufrufe liefert: gleiches Ergebnis. Der Mod ruft darum nur die
-eine Tabellensuche und sonst keine Spielfunktion.
+Spiel über drei echte Funktionsaufrufe liefert: gleiches Ergebnis. Aus dem Fahrzeugzeiger macht
+`0xC962F0(Fahrzeug, &aus16, 2)` das 16-Byte-Handle, das die Blinker-Funktion erwartet.
 
-Im Fahrzeug stehen Seite (`+0xA7E`, 10 = links, 11 = rechts) und das Blinkerbit (`+0xC6`, Bit 2),
-dazu eine zweite Kopie der Seite über den Zeiger in `+0xA38` bei `+0x8E`.
+### Wie der Blinker gesetzt wird
+
+Über die Spielfunktion, die das Spiel selbst dafür benutzt:
+
+```
+0x71B07F0   SET_VEHICLE_INDICATOR_LIGHTS(Handle [2 Argumentplätze], Seite, An)
+            Seite 1 = links, Seite 0 = rechts;  "aus" braucht beide Seiten
+```
+
+Gerufen wird sie wie eine Skript-Funktion: `rdi` zeigt auf drei Felder — Zeiger auf die
+Argumentplätze, Zeiger auf das Ergebnis, Anzahl der Plätze (hier 4, das Handle belegt zwei).
+Die Funktion überschreibt die Argumentplätze, sie werden darum vor jedem Aufruf neu gefüllt.
+
+**Ein Aufruf genügt — das Spiel blinkt von selbst weiter.** Der Mod ruft deshalb nur, wenn sich
+der Soll-Zustand ändert, nicht laufend.
+
+> **Sackgasse, damit sie niemand zweimal läuft:** im Fahrzeugobjekt stehen Seite (`+0xA7E`,
+> 10 = links, 11 = rechts) und ein Blinkerbit (`+0xC6`, Bit 2), dazu eine Kopie der Seite über
+> `+0xA38` bei `+0x8E`. Die lassen sich schreiben, die Werte bleiben auch stehen — am Bildschirm
+> leuchtet aber **keine Lampe**. Diese Felder sind nur Anzeige am Ende der Kette, nicht der Schalter.
 
 ### Einhängen
 
-Der Aufruf von `scePadReadState` in der Controller-Abfrage des Spiels (`0x88123FD`, 5 Byte) zeigt
-auf einen 13 Byte langen Ketten-Cave. Der ruft erst das bisherige Ziel und danach den
-Blinker-Block. So laufen [gta6-wheel](https://github.com/haki6661/gta6-wheel) und das
-Handy-Payload weiter, egal in welcher Reihenfolge eingehängt wird.
+Eingehängt wird im **Skript-Takt**: die Spielfunktion „Figur des Spielers" (`0x707C1D0`) ruft bei
+`0x707C1FB` eine Sperrfunktion, und genau dort lassen sich Spielfunktionen gefahrlos rufen — vor
+dem Aufruf, also bevor irgendeine Sperre gehalten wird. Dieser 5-Byte-Aufruf zeigt stattdessen auf
+einen 10 Byte langen Ketten-Cave: erst der Blinker-Block, dann weiter zum bisherigen Ziel.
 
 | Adresse | Inhalt |
 |---|---|
-| `0x9369700` | Daten: Schwelle (float, 0 = aus) und Stand |
-| `0x9369710` | Blinker-Block, 218 Byte |
-| `0x93697F0` | Ketten-Cave, 13 Byte |
+| `0x9369340` | Daten: Schwelle (float, 0 = aus) und Stand (0 aus, 1 links, 2 rechts) |
+| `0x9369350` | Ketten-Cave, 10 Byte |
+| `0x936A000` | Blinker-Block, 355 Byte |
+
+Dieselbe Stelle benutzen auch der VI-Patch, der LeonidaLoader und der `ncall` des Handy-Payloads
+— der Mod kettet sich hinter ein dort bereits vorhandenes bekanntes Ziel und lässt fremden Code
+unberührt. **VI-Patch oder LeonidaLoader und dieser Mod gehören nicht zusammen in eine Sitzung.**
 
 Geschrieben wird erst der Code und zuletzt der 5-Byte-Aufruf, dieser mit angehaltenem Spiel
 (`SIGSTOP`), und jeder Schreibzugriff wird zurückgelesen. Vorher prüft das Payload, dass die
@@ -117,10 +139,9 @@ wird **nichts** geschrieben.
 
 ### Von Hand blinken bleibt möglich
 
-Solange eine Anweisung in Reichweite ist, schreibt der Mod jeden Bildaufbau — das muss er, weil das
-Spiel den Wert sonst zurücksetzt. Ist keine Anweisung in Reichweite, schaltet er den Blinker
-**genau einmal** aus und lässt ihn danach in Ruhe. Zwischen zwei Anweisungen kann man also normal
-selbst blinken.
+Der Mod ruft nur bei einem Wechsel: eine Anweisung kommt in Reichweite (einmal an), sie fällt weg
+oder wechselt die Seite (einmal aus, einmal an). Dazwischen rührt er den Blinker nicht an, man kann
+also jederzeit selbst blinken. Steigt man aus, merkt er sich nur „aus" und schaltet nichts.
 
 ## Lizenz
 

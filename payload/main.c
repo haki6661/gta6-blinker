@@ -38,13 +38,14 @@
 
 /* Alle Adressen absolut. GTA 6 01.002.001 laedt fest nach 0x400000; das wird geprueft. */
 #define IMG_BASE    0x00400000ULL
-#define HOOK_SITE   (IMG_BASE + 0x84123FDULL) /* call scePadReadState, 5 Byte, laeuft jeden Bildaufbau */
-#define PAD_STUB    (IMG_BASE + 0x8F67390ULL) /* Import-Stub scePadReadState: das Ziel im Original */
-#define WHEEL_CAVE  (IMG_BASE + 0x8F6B000ULL) /* Code von gta6-wheel */
-#define PHONE_CAVE  (IMG_BASE + 0x8F692E0ULL) /* Code von gta6-phone */
-#define MY_CAVE     (IMG_BASE + 0x8F697F0ULL) /* unser Ketten-Cave, 13 Byte, direkt hinter dem
-                                               * Blinker-Block; frei bis 0x8F6987F (ncall) */
-#define MY_CAVE_LEN 0x0D
+/* Eingehaengt wird im Skript-Takt, nicht an der Controller-Abfrage: die Spielfunktion
+ * "Figur des Spielers" (0x707C1D0) ruft bei 0x707C1FB die Sperrfunktion, und Spielfunktionen
+ * lassen sich genau dort gefahrlos rufen - dieselbe Stelle benutzt ncall in gta6-phone. */
+#define HOOK_SITE   (IMG_BASE + 0x6C7C1FBULL) /* call der Sperrfunktion, 5 Byte */
+#define LOCKFN      (IMG_BASE + 0x0001050ULL) /* die Sperrfunktion: das Ziel im Original */
+#define NCALL_CAVE  (IMG_BASE + 0x8F69880ULL) /* Code von gta6-phone (ncall): dahinter ketten wir uns */
+#define MY_CAVE     (IMG_BASE + 0x8F69350ULL) /* unser Ketten-Cave, 10 Byte; frei bis 0x8F693FF */
+#define MY_CAVE_LEN 0x0A
 #define NAVI_ID     0x0B30AD00ULL /* Kennung der Navi-Anweisung: ungerade rechts, gerade links, 0 keine */
 #define NAVI_DIST   0x0B30AD28ULL /* Entfernung zur Anweisung in Metern (float), genau 0 wenn keine laeuft */
 
@@ -123,7 +124,7 @@ static int wr(pid_t pid, uint64_t addr, const void *src, size_t len)
 /* Schreibt und liest zurueck; bei Code-Seiten notfalls mit gelockertem Seitenschutz. */
 static int wr_checked(pid_t pid, uint64_t addr, const uint8_t *src, size_t len, const char *was)
 {
-    uint8_t ist[256];
+    uint8_t ist[512];
     if (len > sizeof(ist)) return -1;
     for (int versuch = 0; versuch < 2; ++versuch) {
         const intptr_t seite = (intptr_t)(addr & ~0x3FFFULL);
@@ -143,21 +144,18 @@ static int wr_checked(pid_t pid, uint64_t addr, const uint8_t *src, size_t len, 
 
 static void put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
 
-/* Der Ketten-Cave, 13 Byte: erst das bisherige Ziel, dann unser Blinker-Block.
- * Das push/pop haelt den Stapel ausgerichtet und sichert zugleich den Puffer-Zeiger des Spiels;
- * der Blinker-Block laesst alle Register und den Rueckgabewert in eax unberuehrt. */
+/* Der Ketten-Cave, 10 Byte: erst unser Blinker-Block, dann weiter zum bisherigen Ziel.
+ * Der Block sichert alle Register, auch rdi, das die Sperrfunktion erwartet. Der Sprung
+ * laesst die Ruecksprungadresse der Aufrufstelle stehen, das Ziel laeuft also wie zuvor. */
 static void cave_build(uint8_t c[MY_CAVE_LEN], uint64_t ziel)
 {
     static const uint8_t t[MY_CAVE_LEN] = {
-        0x56,             /* 00 push rsi                      */
-        0xE8, 0, 0, 0, 0, /* 01 call ziel   scePadReadState    */
-        0x5E,             /* 06 pop rsi                       */
-        0xE8, 0, 0, 0, 0, /* 07 call blinker                   */
-        0xC3,             /* 0C ret                           */
+        0xE8, 0, 0, 0, 0, /* 00 call blinker  */
+        0xE9, 0, 0, 0, 0, /* 05 jmp ziel      */
     };
     memcpy(c, t, MY_CAVE_LEN);
-    put32(c + 0x02, (uint32_t)(int32_t)((int64_t)ziel - (int64_t)(MY_CAVE + 6)));
-    put32(c + 0x08, (uint32_t)(int32_t)((int64_t)BLINKER_ADDR - (int64_t)(MY_CAVE + 0x0C)));
+    put32(c + 0x01, (uint32_t)(int32_t)((int64_t)BLINKER_ADDR - (int64_t)(MY_CAVE + 5)));
+    put32(c + 0x06, (uint32_t)(int32_t)((int64_t)ziel - (int64_t)(MY_CAVE + MY_CAVE_LEN)));
 }
 
 /* Liest die Aufrufstelle und sagt, worauf sie zeigt. */
@@ -178,7 +176,7 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
     const int sr = site_read(pid, site, &ziel);
     if (sr == -1) { snprintf(msg, mlen, "Aufrufstelle nicht lesbar"); return -1; }
     if (sr == -2) { snprintf(msg, mlen, "an der Aufrufstelle steht kein Aufruf (%02x)", site[0]); return -1; }
-    if (ziel != PAD_STUB && ziel != WHEEL_CAVE && ziel != PHONE_CAVE && ziel != MY_CAVE) {
+    if (ziel != LOCKFN && ziel != NCALL_CAVE && ziel != MY_CAVE) {
         snprintf(msg, mlen, "Aufruf zeigt auf fremden Code %llx", (unsigned long long)ziel); return -1;
     }
     if (rd(pid, MY_CAVE, cave, sizeof(cave)) != 0 || rd(pid, BLINKER_ADDR, blk, sizeof(blk)) != 0) {
@@ -195,9 +193,8 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
 
     /* Der Ketten-Cave: leer, oder unser Code (dann bleibt das bisherige Kettenziel stehen). */
     if (ziel != MY_CAVE) {
-        int leer = 1, unser = cave[0] == 0x56 && cave[1] == 0xE8 && cave[6] == 0x5E &&
-                              cave[7] == 0xE8 && cave[0x0C] == 0xC3 &&
-                              memcmp(cave + 7, code + 7, 6) == 0;
+        int leer = 1, unser = cave[0] == 0xE8 && cave[5] == 0xE9 &&
+                              memcmp(cave + 1, code + 1, 4) == 0;
         for (size_t i = 0; i < sizeof(cave); ++i) if (cave[i]) leer = 0;
         for (size_t i = MY_CAVE_LEN; i < sizeof(cave); ++i) if (cave[i]) unser = 0;
         if (!leer && !unser) { snprintf(msg, mlen, "Ketten-Cave ist belegt und nicht unser Code"); return -1; }
@@ -225,8 +222,8 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
     if (rc != 0) wr_checked(pid, HOOK_SITE, site, 5, "Aufruf zurueck");
     if (angehalten) kill(pid, SIGCONT);
     if (rc != 0) { snprintf(msg, mlen, "Aufruf liess sich nicht schreiben - wiederhergestellt"); return -1; }
-    snprintf(msg, mlen, "eingehaengt, kettet hinter %s",
-             ziel == PAD_STUB ? "dem Original" : ziel == WHEEL_CAVE ? "gta6-wheel" : "gta6-phone");
+    snprintf(msg, mlen, "eingehaengt, kettet vor %s",
+             ziel == LOCKFN ? "der Sperrfunktion" : "ncall von gta6-phone");
     return 0;
 }
 
@@ -240,7 +237,7 @@ static int aushaengen(pid_t pid, char *msg, size_t mlen)
     }
     if (ziel != MY_CAVE) { snprintf(msg, mlen, "war nicht eingehaengt"); return 0; }
     /* Den Blinker selbst ausschalten lassen: mit einer winzigen Schwelle liegt jede Entfernung
-     * darueber, der Block nimmt also den Zweig "aus" und loescht das Blinkerbit genau einmal.
+     * darueber, der Block nimmt also den Zweig "aus" und ruft das Native fuer beide Seiten.
      * Eine Schwelle von 0 wuerde ihn stattdessen stilllegen und den Blinker anlassen. */
     {
         const float winzig = 1e-6f; uint8_t w[4];
@@ -249,9 +246,9 @@ static int aushaengen(pid_t pid, char *msg, size_t mlen)
         usleep(200000);                 /* rund ein Dutzend Bildaufbauten */
         wr(pid, BLINKER_DATEN, null, 8);
     }
-    int32_t rel; memcpy(&rel, code + 2, 4);
-    const uint64_t zurueck = MY_CAVE + 6 + (uint64_t)(int64_t)rel;
-    if (zurueck != PAD_STUB && zurueck != WHEEL_CAVE && zurueck != PHONE_CAVE) {
+    int32_t rel; memcpy(&rel, code + 6, 4);
+    const uint64_t zurueck = MY_CAVE + MY_CAVE_LEN + (uint64_t)(int64_t)rel;
+    if (zurueck != LOCKFN && zurueck != NCALL_CAVE) {
         snprintf(msg, mlen, "unser Cave kettet auf %llx - nicht zurueckgebogen", (unsigned long long)zurueck);
         return -1;
     }
