@@ -24,14 +24,20 @@
  *   0xB30AD00 int32 Kennung der Anweisung: ungerade = rechts, gerade = links, 0 = keine
  *   0xB30AD28 float Entfernung in Metern, genau 0 solange keine Anweisung laeuft
  *
- * Eigene Daten (DATEN):
+ * Eigene Daten (DATEN, 16 Byte, direkt vor dem Ketten-Cave):
  *   +0x00 u32 Schwelle als Float-Bits. 0 schaltet den Mod ab, dann wird nichts gerufen.
  *   +0x04 u32 Stand: 0 aus, 1 links, 2 rechts. Nur bei Wechsel wird gerufen.
+ *   +0x08 u32 Nachlauf in Takten: so lange bleibt der Blinker nach der Anweisung noch an.
+ *             Die Entfernung faellt schon an der Kreuzung auf 0; ohne Nachlauf ginge der
+ *             Blinker dort aus, statt waehrend des Abbiegens zu laufen. 0 = kein Nachlauf.
+ *   +0x0C u32 Zaehler des Nachlaufs.
+ * TAKT: u32, laeuft frei mit, solange der Mod an ist - damit laesst sich von aussen messen,
+ *       wie viele Takte eine Sekunde hat (der Haken haengt im Skript-Takt, nicht am Bild).
  *
  * Alle Register werden gesichert, auch rdi: der Ketten-Cave springt danach in die
  * Sperrfunktion weiter, die rdi erwartet.
  *
- * Bauen: tools/asm.sh blinker 0x936A000 DATEN=0x9369340
+ * Bauen: tools/asm.sh blinker 0x936A000 DATEN=0x9369340 TAKT=0x9369380
  */
 .intel_syntax noprefix
 .set NAVI_ID,    0x0B30AD00
@@ -42,6 +48,8 @@
 .set NATIVE,     0x071B07F0     /* SET_VEHICLE_INDICATOR_LIGHTS */
 .set SCHWELLE,   DATEN
 .set STAND,      DATEN+4
+.set NACHLAUF,   DATEN+8
+.set ZAEHLER,    DATEN+12
 .set P_HANDLE,   0x9C
 .set P_FLAG,     0x10
 .set P_BIT,      0x20
@@ -70,6 +78,7 @@ _start:
     mov  r10d, ds:[SCHWELLE]
     test r10d, r10d
     je   fertig                 /* Mod aus */
+    inc  dword ptr ds:[TAKT]
 
     /* Soll-Zustand: 0 aus, 1 links, 2 rechts.
      * Beide Navi-Werte sind nichtnegative Floats; fuer die vergleicht der ganzzahlige
@@ -88,8 +97,22 @@ _start:
 aus:
     xor  edx, edx
 vergleich:
+    test edx, edx
+    je   kein_soll
+    mov  dword ptr ds:[ZAEHLER], 0   /* Blinker soll an: der Nachlauf faengt von vorn an */
     cmp  edx, ds:[STAND]
     je   fertig                 /* nichts geaendert: kein Aufruf, das Spiel blinkt selbst weiter */
+    jmp  handeln
+kein_soll:
+    cmp  dword ptr ds:[STAND], 0
+    je   fertig                 /* schon aus */
+    mov  eax, ds:[ZAEHLER]
+    inc  eax
+    mov  ds:[ZAEHLER], eax
+    cmp  eax, ds:[NACHLAUF]
+    jb   fertig                 /* der Nachlauf laeuft noch, Blinker bleibt an */
+    mov  dword ptr ds:[ZAEHLER], 0
+handeln:
     mov  [rsp+L_SOLL], edx
 
     /* Fahrzeug suchen */
@@ -111,6 +134,7 @@ gefunden:
     test r11, r11
     jne  nimm_handle
     mov  dword ptr ds:[STAND], 0   /* in keinem Fahrzeug: nur merken */
+    mov  dword ptr ds:[ZAEHLER], 0
     jmp  fertig
 nimm_handle:
     mov  rdi, r11

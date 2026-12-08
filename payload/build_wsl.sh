@@ -8,7 +8,7 @@ if [ -z "${LLVM_CONFIG:-}" ]; then
     done
 fi
 cd "$(dirname "$0")/.."
-bash tools/asm.sh blinker 0x936A000 DATEN=0x9369340 >/dev/null
+bash tools/asm.sh blinker 0x936A000 DATEN=0x9369340 TAKT=0x9369380 >/dev/null
 cd payload
 make clean >/dev/null
 make

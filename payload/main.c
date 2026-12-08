@@ -35,6 +35,11 @@
 #define OUT_LOG  OUT_DIR "/blinker.log"
 #define METER_FILE OUT_DIR "/meter"
 #define SCHWELLE_STD 110.0f
+/* Nachlauf in Takten des Skript-Takts: so lange bleibt der Blinker nach der Anweisung noch an.
+ * Die Entfernung faellt schon an der Kreuzung auf 0, ohne Nachlauf ginge er dort aus statt
+ * waehrend des Abbiegens zu laufen. Gemessen am 08.12.2026 ueber BLINKER_TAKT: die Stelle
+ * laeuft rund 500 Mal je Sekunde, nicht einmal je Bild. 1000 Takte sind also etwa 2 s. */
+#define NACHLAUF_STD 1000u
 
 /* Alle Adressen absolut. GTA 6 01.002.001 laedt fest nach 0x400000; das wird geprueft. */
 #define IMG_BASE    0x00400000ULL
@@ -200,9 +205,12 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
         if (!leer && !unser) { snprintf(msg, mlen, "Ketten-Cave ist belegt und nicht unser Code"); return -1; }
     }
 
-    /* Erst die Schwelle, dann der Code: so laeuft der Block nie mit unklaren Daten an. */
-    uint8_t daten[8] = {0};
+    /* Erst die Daten, dann der Code: so laeuft der Block nie mit unklaren Werten an. */
+    uint8_t daten[16] = {0};
+    const uint32_t nachlauf = NACHLAUF_STD;
     memcpy(daten, &schwelle, 4);
+    memcpy(daten + 8, &nachlauf, 4);
+    { const uint8_t null4[4] = {0}; wr(pid, BLINKER_TAKT, null4, 4); }
     if (wr_checked(pid, BLINKER_DATEN, daten, sizeof(daten), "Daten") != 0) {
         snprintf(msg, mlen, "Schwelle liess sich nicht schreiben"); return -1;
     }
@@ -238,13 +246,16 @@ static int aushaengen(pid_t pid, char *msg, size_t mlen)
     if (ziel != MY_CAVE) { snprintf(msg, mlen, "war nicht eingehaengt"); return 0; }
     /* Den Blinker selbst ausschalten lassen: mit einer winzigen Schwelle liegt jede Entfernung
      * darueber, der Block nimmt also den Zweig "aus" und ruft das Native fuer beide Seiten.
-     * Eine Schwelle von 0 wuerde ihn stattdessen stilllegen und den Blinker anlassen. */
+     * Eine Schwelle von 0 wuerde ihn stattdessen stilllegen und den Blinker anlassen.
+     * Der Nachlauf muss vorher weg, sonst wartet der Block damit bis zu zwei Sekunden. */
     {
         const float winzig = 1e-6f; uint8_t w[4];
         memcpy(w, &winzig, 4);
+        wr(pid, BLINKER_DATEN + 8, null, 8);
         wr(pid, BLINKER_DATEN, w, 4);
-        usleep(200000);                 /* rund ein Dutzend Bildaufbauten */
+        usleep(200000);                 /* rund ein Dutzend Takte */
         wr(pid, BLINKER_DATEN, null, 8);
+        wr(pid, BLINKER_DATEN + 8, null, 8);
     }
     int32_t rel; memcpy(&rel, code + 6, 4);
     const uint64_t zurueck = MY_CAVE + MY_CAVE_LEN + (uint64_t)(int64_t)rel;
@@ -258,6 +269,20 @@ static int aushaengen(pid_t pid, char *msg, size_t mlen)
     if (angehalten) usleep(20000);
     const int rc = wr_checked(pid, HOOK_SITE, alt, 5, "Aufruf zurueck");
     if (angehalten) kill(pid, SIGCONT);
+    if (rc == 0) {
+        /* Aufraeumen, damit sich spaeter auch eine geaenderte Fassung einspielen laesst:
+         * der Einbau besteht darauf, dass die Codestellen leer sind oder genau unser Code.
+         * Erst eine halbe Sekunde warten - danach ruft nichts mehr in den Block hinein. */
+        static const uint8_t leer[256] = {0};
+        usleep(500000);
+        for (size_t o = 0; o < sizeof(BLINKER_CODE); o += sizeof(leer)) {
+            const size_t n = sizeof(BLINKER_CODE) - o < sizeof(leer) ? sizeof(BLINKER_CODE) - o : sizeof(leer);
+            wr(pid, BLINKER_ADDR + o, leer, n);
+        }
+        wr(pid, MY_CAVE, leer, MY_CAVE_LEN);
+        wr(pid, BLINKER_TAKT, leer, 4);
+        out("Code geraeumt: Block, Ketten-Cave und Takt-Zaehler stehen wieder auf 0");
+    }
     snprintf(msg, mlen, rc == 0 ? "ausgehaengt, Aufruf zeigt wieder auf %llx"
                                 : "Zurueckschreiben fehlgeschlagen (%llx)", (unsigned long long)zurueck);
     return rc;

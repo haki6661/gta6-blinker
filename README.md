@@ -126,9 +126,18 @@ einen 10 Byte langen Ketten-Cave: erst der Blinker-Block, dann weiter zum bisher
 
 | Adresse | Inhalt |
 |---|---|
-| `0x9369340` | Daten: Schwelle (float, 0 = aus) und Stand (0 aus, 1 links, 2 rechts) |
+| `0x9369340` | Daten, 16 Byte: Schwelle (float, 0 = aus), Stand (0 aus, 1 links, 2 rechts), Nachlauf in Takten, Zähler |
 | `0x9369350` | Ketten-Cave, 10 Byte |
-| `0x936A000` | Blinker-Block, 355 Byte |
+| `0x9369380` | Takt-Zähler, läuft frei mit |
+| `0x936A000` | Blinker-Block, 444 Byte |
+
+Alle vier Werte lassen sich im laufenden Spiel verstellen, ohne das Payload neu zu laden —
+ein zweites Laden würde den Mod abschalten. Die Schwelle steht bei `0x9369340`, der Nachlauf
+bei `0x9369348`.
+
+**Die Einhängestelle läuft rund 500 Mal je Sekunde**, nicht einmal je Bild — am Takt-Zähler
+gemessen. Der Block kehrt im Normalfall nach etwa zwanzig Befehlen zurück, das fällt nicht ins
+Gewicht; für den Nachlauf heißt es aber, dass 1000 Takte rund zwei Sekunden sind.
 
 Dieselbe Stelle benutzen auch der VI-Patch, der LeonidaLoader und der `ncall` des Handy-Payloads
 — der Mod kettet sich hinter ein dort bereits vorhandenes bekanntes Ziel und lässt fremden Code
@@ -145,6 +154,13 @@ wird **nichts** geschrieben.
 Der Mod ruft nur bei einem Wechsel: eine Anweisung kommt in Reichweite (einmal an), sie fällt weg
 oder wechselt die Seite (einmal aus, einmal an). Dazwischen rührt er den Blinker nicht an, man kann
 also jederzeit selbst blinken. Steigt man aus, merkt er sich nur „aus" und schaltet nichts.
+
+### Nachlauf
+
+Die Entfernung fällt schon **an der Kreuzung** auf 0, nicht erst nach dem Abbiegen. Ohne
+Nachlauf ginge der Blinker genau dort aus, während man noch einlenkt. Darum bleibt er nach dem
+Wegfallen der Anweisung noch rund zwei Sekunden an (1000 Takte, `0x9369348`). Kommt in dieser
+Zeit die nächste Anweisung, bleibt er einfach an bzw. wechselt die Seite.
 
 ## Lizenz
 
