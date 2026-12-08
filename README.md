@@ -14,7 +14,7 @@ allein, bis GTA 6 beendet wird.
 |---|---|
 | Spielversion | **01.002.001** — alle Adressen stehen fest, andere Versionen gehen nicht |
 | Konsole | PS5 mit Jailbreak und `elfldr` (Port 9021) |
-| Stand | 08.12.2026 — gebaut und geprüft, im Fahrbetrieb noch nicht erprobt |
+| Stand | 08.12.2026 — **im Fahrbetrieb erprobt**, beide Seiten richtig |
 
 ## Bauen
 
@@ -68,10 +68,13 @@ Die Kennungen, am Spiel abgelesen:
 | 1 | Rechts abbiegen | | 2 | Links abbiegen |
 | 3 | Rechts halten | | 4 | Links halten |
 | 7 | (rechts) | | 6, 8 | (links) |
+| 9 | (nach rechts umdrehen) | | 10 | Nach links umdrehen |
 
 **Ungerade heißt rechts, gerade heißt links.** Die Paare sind nach Art der Anweisung geordnet
-(1/2 abbiegen, 3/4 halten), und darum gilt die Regel auch für die Kennungen, deren Anweisungstext
-noch nicht zugeordnet ist.
+(1/2 abbiegen, 3/4 halten, 9/10 umdrehen), und darum gilt die Regel auch für die Kennungen, deren
+Anweisungstext noch nicht zugeordnet ist. **10** wurde am 08.12.2026 im Spiel abgelesen
+(„Nach links umdrehen", eine Wende) und hat die Regel bestätigt; **9** ist danach die Wende nach
+rechts, noch nicht gesehen.
 
 **Stolperstein:** die Kennung wird *nicht* zurückgesetzt, wenn keine Route läuft — sie bleibt auf
 dem letzten Wert stehen. Verlässlich ist nur die Entfernung: die steht dann auf genau `0.00`.
