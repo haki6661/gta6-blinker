@@ -1,0 +1,3 @@
+# erzeugt von tools/asm.sh bzw. dem Bauskript
+payload/blinker.h
+*.elf
