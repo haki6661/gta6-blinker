@@ -43,13 +43,31 @@
  * divisible by 4 is the reason the game does not need to be stopped for it. */
 _Static_assert((HOOK_SITE + 1) % 4 == 0, "the rel32 of the call site must lie at an address divisible by 4");
 #define NCALL_CAVE  (IMG_BASE + 0x8F69880ULL) /* code of gta6-phone (ncall): we chain behind it */
-#define MY_CAVE     (IMG_BASE + 0x8F69350ULL) /* our chain cave, 10 bytes; free up to 0x8F693FF */
+
+/* Where the mod lives. Until 09.12.2026 the block sat at 0x8F6A000 and its data at 0x8F69340.
+ * Both are reserved for other mods in the modding scene's shared map (src/caves.map in
+ * ZiZc3/VI-Patch): First person, Own block loader, No clothing, rawaim - and CheatRunner
+ * claims 0x8F69300..0x8F6A7B0 as a whole, which is every byte we used, on a console where
+ * CheatRunner actually runs.
+ *
+ * Now: code in the one text gap that no reservation touches and that lies ABOVE CheatRunner's
+ * range, state in the bss padding where nothing at all is claimed. Both are reserved for this
+ * mod here, so a later patch can be registered in that map.
+ *
+ *   text gap 0x8F6A940..0x8F6AB60  544 bytes - block (504) + chain cave (10)
+ *   bss  gap 0xE7C5518..0xE7C5600  232 bytes - our 24 bytes of state at 0xE7C5520
+ *
+ * Still unavoidable here, as for every mod in this area: ViceTuner, LPZ Framegen,
+ * vice-mod-menu-ps5, rawaim and GTA VI TR claim large parts of the text tail wholesale. */
+#define CAVE_VON    (IMG_BASE + 0x8F6A940ULL) /* start of our text reservation */
+#define CAVE_BIS    (IMG_BASE + 0x8F6AB60ULL) /* first byte that is not ours any more */
+#define MY_CAVE     (IMG_BASE + 0x8F6AB40ULL) /* our chain cave, 10 bytes, in the tail of it */
 #define MY_CAVE_LEN 0x0A
-/* Data, chain cave, the mod's block and the ncall of gta6-phone all lie in **one**
- * 16 KiB page: 0x9369340, 0x9369350, 0x9369880 and 0x936A000 all give 0x9368000 with
- * & ~0x3FFF. That is why the mod ran yesterday when the phone payload had made the page
- * executable for its ncall - and why it did not run on its own. */
-#define CODE_SEITE     (MY_CAVE & ~0x3FFFULL)
+#define ZUSTAND_VON (IMG_BASE + 0x0E7C5520ULL) /* our 24 bytes of state in the bss padding */
+#define ZUSTAND_LEN 0x18
+/* The block has to be executable. It is .text, so it already is; the mod nevertheless sets the
+ * page, because until 09.12.2026 it relied on another payload having done so. */
+#define CODE_SEITE     (CAVE_VON & ~0x3FFFULL)
 #define CODE_SEITE_LEN 0x4000
 #define NAVI_ID     0x0B30AD00ULL /* id of the navigation instruction: odd right, even left, 0 none */
 #define SPIELZEIT   0x0EB99610ULL /* millisecond counter of the game; found via GTA6-Remote-Engine-Start */

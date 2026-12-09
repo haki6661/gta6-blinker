@@ -21,10 +21,10 @@
 #include "gemein.h"
 
 /* The locations the mod uses. */
-#define FREI_VON  (IMG_BASE + 0x8F69340ULL)   /* data and chain cave, free according to the map */
-#define FREI_LEN  0xC0                        /* up to and including 0x8F693FF */
-#define BLOCK     (IMG_BASE + 0x8F6A000ULL)   /* the code of the mod */
-#define BLOCK_LEN 0x200
+#define FREI_VON  (IMG_BASE + 0x0E7C5518ULL) /* our bss reservation: state */
+#define FREI_LEN  0xC0                        /* up to and including 0xE7C55D7 */
+#define BLOCK     (IMG_BASE + 0x8F6A940ULL)   /* our text reservation: the code of the mod */
+#define BLOCK_LEN 0x220
 
 #define RUNDEN    20                          /* read rounds ... */
 #define PAUSE_MS  1000                        /* ... one second apart */

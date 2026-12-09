@@ -25,8 +25,13 @@ _Static_assert(sizeof(MESSER_CODE) <= sizeof(BLINKER_CODE), "measuring block mus
  * otherwise the mod ends up running in a page that is not executable. */
 _Static_assert(BLINKER_ADDR + sizeof(BLINKER_CODE) <= CODE_SEITE + CODE_SEITE_LEN,
                "block no longer fits in the page that is made executable");
-_Static_assert(BLINKER_DATEN >= CODE_SEITE, "the data lies before the page");
-_Static_assert(BLINKER_SPERRE >= MY_CAVE + MY_CAVE_LEN,
+_Static_assert(BLINKER_ADDR == CAVE_VON, "the block must start at our text reservation");
+_Static_assert(BLINKER_ADDR + sizeof(BLINKER_CODE) <= MY_CAVE,
+               "block and chain cave overlap");
+_Static_assert(MY_CAVE + MY_CAVE_LEN <= CAVE_BIS, "the chain cave leaves our reservation");
+_Static_assert(BLINKER_DATEN == ZUSTAND_VON, "the state must lie in our bss reservation");
+_Static_assert(BLINKER_DATEN + 16 <= ZUSTAND_VON + ZUSTAND_LEN, "the state does not fit");
+_Static_assert(BLINKER_SPERRE >= ZUSTAND_VON && BLINKER_SPERRE < ZUSTAND_VON + ZUSTAND_LEN,
                "the lock must not overwrite the chain cave");
 _Static_assert(BLINKER_SPERRE % 4 == 0, "the lock must be aligned");
 
