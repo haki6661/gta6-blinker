@@ -92,15 +92,18 @@ on the console permanently, and a save game cannot be broken by the mod.
 
 ### What you should know first
 
-- **Where it lives, and what it cannot live with.** The mod needs 500 bytes of code and
+- **Where it lives, and what it cannot live with.** The mod needs 537 bytes of code and
   24 bytes of state. Both sit in ranges picked from the modding scene's shared memory map,
   `src/caves.map` in [VI-Patch](https://github.com/ZiZc3/VI-Patch):
 
   | Ours (RVA) | What for | Who else claims it |
   |---|---|---|
-  | `0x8F6A940`–`0x8F6AB60` | the block, 537 bytes | nothing in VI-Patch's map, and above CheatRunner's range |
+  | `0x8F6A940`–`0x8F6AB60` | the block, 537 bytes | nothing in the map today, but [#178](https://github.com/ZiZc3/VI-Patch/issues/178) proposes the gyro's `.text2` for `0x8F6A940`–`0x8F6AB0A` — almost exactly these bytes |
   | `0x8F6AFE0`–`0x8F6B000` | the chain cave, 10 bytes | nothing — the gap between "Custom radio" and "Freecam" |
-  | `0xE7C5520`–`0xE7C5540` | 32 bytes of state | nothing |
+  | `0xE7C5520`–`0xE7C5540` | 32 bytes of state, 24 used | nothing |
+
+  The three ranges are filed with that map in [PR #244](https://github.com/ZiZc3/VI-Patch/pull/244).
+  Until it is merged they are claimed by this mod's own say-so only.
 
   So it **does** work together with VI-Patch and its patches, and with CheatRunner. It does
   **not** work together with the mods that claim large parts of that area wholesale:
