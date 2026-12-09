@@ -1,35 +1,34 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  *
- * gta6-blinker-leser - sieht nach, **ohne etwas anzufassen**.
+ * gta6-blinker-leser - looks, **without touching anything**.
  *
- * Nach den zwei Abstuerzen am 09.12.2026 (beide rund eine Minute nach dem Einbau, der zweite
- * mit einem Block, der keine Spielfunktion ruft) sind drei Fragen offen, und zwei davon
- * beantwortet dieses Payload gefahrlos:
+ * After the two crashes on 09.12.2026 (both about a minute after installation, the second
+ * with a block that calls no game function) three questions are open, and this payload
+ * answers two of them safely:
  *
- *   1. Was steht gerade an der Einhaengestelle, und worauf zeigt der Aufruf?
- *   2. Ist der Speicher, den der Mod benutzt, wirklich frei - und bleibt er es?
+ *   1. What is at the hook site right now, and what does the call point to?
+ *   2. Is the memory the mod uses really free - and does it stay that way?
  *
- * Frage 2 laesst sich mit einem einzigen Blick nicht beantworten: steht dort eine 0, kann das
- * Spiel die Stelle trotzdem gelegentlich benutzen. Deshalb wird mehrfach gelesen und gemeldet,
- * ob sich etwas veraendert hat.
+ * Question 2 cannot be answered with a single look: a 0 there does not mean the game never
+ * uses the spot. So it reads several times and reports whether anything changed.
  *
- * Dieses Payload bindet nur gemein.h ein, und dort gibt es keine Schreibfunktion. Es kann das
- * Spiel also nicht veraendern, auch nicht aus Versehen. Lesen laeuft ueber den Kern und haengt
- * sich nicht in den Spieltakt ein.
+ * This payload includes only gemein.h, and there is no write function there. So it cannot
+ * modify the game, not even by accident. Reading goes through the kernel and does not hook
+ * into the game tick.
  */
 #define OUT_LOG OUT_DIR "/leser.log"
 #include "gemein.h"
 
-/* Die Stellen, die der Mod benutzt. */
-#define FREI_VON  (IMG_BASE + 0x8F69340ULL)   /* Daten und Ketten-Cave, laut Landkarte frei */
-#define FREI_LEN  0xC0                        /* bis 0x8F693FF einschliesslich */
-#define BLOCK     (IMG_BASE + 0x8F6A000ULL)   /* der Code des Mods */
+/* The locations the mod uses. */
+#define FREI_VON  (IMG_BASE + 0x8F69340ULL)   /* data and chain cave, free according to the map */
+#define FREI_LEN  0xC0                        /* up to and including 0x8F693FF */
+#define BLOCK     (IMG_BASE + 0x8F6A000ULL)   /* the code of the mod */
 #define BLOCK_LEN 0x200
 
-#define RUNDEN    20                          /* Leserunden ... */
-#define PAUSE_MS  1000                        /* ... im Abstand von einer Sekunde */
+#define RUNDEN    20                          /* read rounds ... */
+#define PAUSE_MS  1000                        /* ... one second apart */
 
-/* Schreibt die Stellen, an denen sich a und b unterscheiden, ins Protokoll. */
+/* Writes the places where a and b differ to the log. */
 static int zeige_unterschiede(const char *was, uint64_t basis,
                               const uint8_t *a, const uint8_t *b, size_t len)
 {
@@ -40,17 +39,17 @@ static int zeige_unterschiede(const char *was, uint64_t basis,
             out("  %s +%03zx (%llx): %02x -> %02x", was, i,
                 (unsigned long long)(basis + i), a[i], b[i]);
     }
-    if (zahl > 16) out("  ... und %d weitere Byte", zahl - 16);
+    if (zahl > 16) out("  ... and %d more bytes", zahl - 16);
     return zahl;
 }
 
-/* Schreibt die Byte, die nicht 0 sind, ins Protokoll. 0 zurueck heisst: alles 0. */
+/* Writes the bytes that are not 0 to the log. Returning 0 means: all 0. */
 static int zeige_belegt(const char *was, uint64_t basis, const uint8_t *d, size_t len)
 {
     int zahl = 0;
     for (size_t i = 0; i < len; ++i) if (d[i]) ++zahl;
-    if (!zahl) { out("  %s: alle %zu Byte stehen auf 0", was, len); return 0; }
-    out("  %s: %d von %zu Byte sind nicht 0:", was, zahl, len);
+    if (!zahl) { out("  %s: all %zu bytes are 0", was, len); return 0; }
+    out("  %s: %d of %zu bytes are not 0:", was, zahl, len);
     for (size_t z = 0; z < len; z += 16) {
         int leer = 1;
         for (size_t i = z; i < z + 16 && i < len; ++i) if (d[i]) leer = 0;
@@ -63,21 +62,21 @@ static int zeige_belegt(const char *was, uint64_t basis, const uint8_t *d, size_
     return zahl;
 }
 
-/* Sucht von der Seite des Mods aus rueckwaerts und vorwaerts die naechste Stelle, an der
- * ueberhaupt etwas steht. Damit laesst sich erkennen, was fuer eine Gegend das ist: liegt der
- * Mod in einer grossen Wueste aus Nullen, ist es eher unbenutzter Datenbereich; stehen gleich
- * daneben Befehle, ist es das Ende eines Code-Abschnitts. Davon haengt ab, ob die Seite von
- * sich aus ausfuehrbar ist. */
+/* Searches backwards and forwards from the mod's page for the nearest place where
+ * anything at all is stored. That tells you what kind of area this is: if the mod lies in a
+ * large desert of zeros, it is more likely unused data area; if instructions sit right next
+ * to it, it is the end of a code section. Whether the page is executable by itself depends
+ * on that. */
 static void zeige_nachbarschaft(pid_t pid, uint64_t seite)
 {
     uint8_t probe[64];
     for (int richtung = -1; richtung <= 1; richtung += 2) {
-        for (int schritt = 1; schritt <= 64; ++schritt) {   /* bis 256 KiB in 4-KiB-Schritten */
+        for (int schritt = 1; schritt <= 64; ++schritt) {   /* up to 256 KiB in 4 KiB steps */
             const uint64_t a = seite + (uint64_t)((int64_t)richtung * schritt * 0x1000);
             if (a < 0x400000ULL) break;
             if (rd(pid, a, probe, sizeof(probe)) != 0) {
-                out("  %s: %llx ist nicht lesbar - dort endet die Zuordnung",
-                    richtung < 0 ? "rueckwaerts" : "vorwaerts", (unsigned long long)a);
+                out("  %s: %llx is not readable - the mapping ends there",
+                    richtung < 0 ? "backwards" : "forwards", (unsigned long long)a);
                 break;
             }
             int leer = 1;
@@ -86,115 +85,115 @@ static void zeige_nachbarschaft(pid_t pid, uint64_t seite)
             char zeile[80]; size_t p = 0;
             for (size_t i = 0; i < 16; ++i)
                 p += (size_t)snprintf(zeile + p, sizeof(zeile) - p, "%02x ", probe[i]);
-            out("  %s: der naechste Inhalt steht bei %llx (%d KiB entfernt): %s",
-                richtung < 0 ? "rueckwaerts" : "vorwaerts", (unsigned long long)a,
+            out("  %s: the next content is at %llx (%d KiB away): %s",
+                richtung < 0 ? "backwards" : "forwards", (unsigned long long)a,
                 schritt * 4, zeile);
             break;
         }
     }
 }
 
-/* Sagt, worauf der Aufruf an der Einhaengestelle zeigt. */
+/* Says what the call at the hook site points to. */
 static const char *ziel_name(uint64_t ziel)
 {
-    if (ziel == LOCKFN)     return "die Sperrfunktion (Original)";
-    if (ziel == MY_CAVE)    return "unseren Ketten-Cave - der Mod ist eingehaengt";
-    if (ziel == NCALL_CAVE) return "ncall von gta6-phone";
-    return "fremden Code";
+    if (ziel == LOCKFN)     return "the lock function (original)";
+    if (ziel == MY_CAVE)    return "our chain cave - the mod is hooked";
+    if (ziel == NCALL_CAVE) return "ncall from gta6-phone";
+    return "foreign code";
 }
 
 int main(void)
 {
     mkdir(OUT_DIR, 0777);
     g_log = fopen(OUT_LOG, "a");
-    out("--- gta6-blinker-leser gestartet (liest nur) ---");
+    out("--- gta6-blinker-leser started (read only) ---");
 
-    const pid_t pid = spiel_holen("Leser");
+    const pid_t pid = spiel_holen("Reader");
     if (!pid) return 1;
-    out("GTA 6 ist pid %d, Ladeadresse wie erwartet", (int)pid);
+    out("GTA 6 is pid %d, load address as expected", (int)pid);
 
-    /* 1. Die Einhaengestelle */
+    /* 1. The hook site */
     uint8_t site[5] = {0};
     if (rd(pid, HOOK_SITE, site, sizeof(site)) != 0) {
-        out("Aufrufstelle nicht lesbar");
+        out("Call site not readable");
     } else {
-        out("Aufrufstelle %llx: %02x %02x %02x %02x %02x",
+        out("Call site %llx: %02x %02x %02x %02x %02x",
             (unsigned long long)HOOK_SITE, site[0], site[1], site[2], site[3], site[4]);
         if (site[0] != 0xE8) {
-            out("  kein call (%02x) - da hat etwas anderes die Stelle ueberschrieben", site[0]);
+            out("  no call (%02x) - something else overwrote the spot", site[0]);
         } else {
             int32_t rel; memcpy(&rel, site + 1, 4);
             const uint64_t ziel = HOOK_SITE + 5 + (uint64_t)(int64_t)rel;
-            out("  call nach %llx: %s", (unsigned long long)ziel, ziel_name(ziel));
+            out("  call to %llx: %s", (unsigned long long)ziel, ziel_name(ziel));
         }
-        out("  rel32 liegt bei %llx, durch 4 teilbar: %s - ein einziger Schreibzugriff auf diese "
-            "vier Byte genuegt also, das E8 muss nicht angefasst werden",
-            (unsigned long long)(HOOK_SITE + 1), (HOOK_SITE + 1) % 4 == 0 ? "ja" : "NEIN");
+        out("  rel32 is at %llx, divisible by 4: %s - a single write access to these "
+            "four bytes is enough, the E8 does not need to be touched",
+            (unsigned long long)(HOOK_SITE + 1), (HOOK_SITE + 1) % 4 == 0 ? "yes" : "NO");
     }
 
-    /* 2. Was im Original an der Sperrfunktion steht - nur zur Kenntnis */
+    /* 2. What the original has at the lock function - for information only */
     uint8_t lock[16] = {0};
     if (rd(pid, LOCKFN, lock, sizeof(lock)) == 0) {
         char zeile[64]; size_t p = 0;
         for (size_t i = 0; i < sizeof(lock); ++i)
             p += (size_t)snprintf(zeile + p, sizeof(zeile) - p, "%02x ", lock[i]);
-        out("Sperrfunktion %llx: %s", (unsigned long long)LOCKFN, zeile);
+        out("Lock function %llx: %s", (unsigned long long)LOCKFN, zeile);
     }
 
-    /* 3. Ist der Speicher des Mods frei? */
+    /* 3. Is the mod's memory free? */
     static uint8_t frei0[FREI_LEN], frei1[FREI_LEN];
     static uint8_t blk0[BLOCK_LEN], blk1[BLOCK_LEN];
     if (rd(pid, FREI_VON, frei0, sizeof(frei0)) != 0 ||
         rd(pid, BLOCK, blk0, sizeof(blk0)) != 0) {
-        out("Die Stellen des Mods sind nicht lesbar - Abbruch");
-        notify("Leser: Speicher des Mods nicht lesbar");
+        out("The mod's locations are not readable - aborting");
+        notify("Reader: mod memory not readable");
         return 1;
     }
-    out("Erster Blick auf die Stellen, die der Mod benutzt:");
-    const int frei_belegt = zeige_belegt("Daten und Cave", FREI_VON, frei0, sizeof(frei0));
-    const int blk_belegt = zeige_belegt("Codestelle", BLOCK, blk0, sizeof(blk0));
+    out("First look at the locations the mod uses:");
+    const int frei_belegt = zeige_belegt("Data and cave", FREI_VON, frei0, sizeof(frei0));
+    const int blk_belegt = zeige_belegt("Code location", BLOCK, blk0, sizeof(blk0));
 
-    out("Was fuer eine Gegend ist das? Seite des Mods ist %llx:",
+    out("What kind of area is this? The mod's page is %llx:",
         (unsigned long long)(FREI_VON & ~0x3FFFULL));
     zeige_nachbarschaft(pid, FREI_VON & ~0x3FFFULL);
 
-    /* 4. Bleibt es so? Mehrfach nachsehen, ohne etwas zu tun. */
-    out("Jetzt %d Runden im Abstand von %d ms, um zu sehen, ob sich dort etwas bewegt.",
+    /* 4. Does it stay that way? Look several times, without doing anything. */
+    out("Now %d rounds %d ms apart, to see whether anything moves there.",
         RUNDEN, PAUSE_MS);
     int runden = 0, aenderungen = 0;
     for (int i = 0; i < RUNDEN; ++i) {
         usleep((unsigned)PAUSE_MS * 1000);
         if (rd(pid, FREI_VON, frei1, sizeof(frei1)) != 0 ||
             rd(pid, BLOCK, blk1, sizeof(blk1)) != 0) {
-            out("Runde %d: nicht lesbar - das Spiel ist vermutlich weg", i + 1);
+            out("Round %d: not readable - the game is probably gone", i + 1);
             break;
         }
         ++runden;
         if (memcmp(frei0, frei1, sizeof(frei0)) != 0) {
-            out("Runde %d: Daten und Cave haben sich geaendert!", i + 1);
-            aenderungen += zeige_unterschiede("Daten und Cave", FREI_VON, frei0, frei1, sizeof(frei0));
+            out("Round %d: data and cave have changed!", i + 1);
+            aenderungen += zeige_unterschiede("Data and cave", FREI_VON, frei0, frei1, sizeof(frei0));
             memcpy(frei0, frei1, sizeof(frei0));
         }
         if (memcmp(blk0, blk1, sizeof(blk0)) != 0) {
-            out("Runde %d: die Codestelle hat sich geaendert!", i + 1);
-            aenderungen += zeige_unterschiede("Codestelle", BLOCK, blk0, blk1, sizeof(blk0));
+            out("Round %d: the code location has changed!", i + 1);
+            aenderungen += zeige_unterschiede("Code location", BLOCK, blk0, blk1, sizeof(blk0));
             memcpy(blk0, blk1, sizeof(blk0));
         }
     }
 
-    /* 5. Dass Lesen ueberhaupt richtige Werte liefert, am Navi gegengeprueft */
+    /* 5. Cross-checked against the navigation that reading returns correct values at all */
     int32_t kennung = 0; float dist = 0.0f;
     rd(pid, NAVI_ID, &kennung, 4);
     rd(pid, NAVI_DIST, &dist, 4);
-    out("Navi zur Gegenprobe: Kennung %d, Entfernung %.2f m", (int)kennung, (double)dist);
+    out("Navigation as cross-check: id %d, distance %.2f m", (int)kennung, (double)dist);
 
-    out("Ergebnis: %d Runden gelesen, %d veraenderte Byte. Beim ersten Blick waren %d Byte in "
-        "Daten und Cave und %d Byte an der Codestelle belegt.",
+    out("Result: %d rounds read, %d changed bytes. At the first look %d bytes in "
+        "data and cave and %d bytes at the code location were occupied.",
         runden, aenderungen, frei_belegt, blk_belegt);
     if (runden == RUNDEN && aenderungen == 0 && frei_belegt == 0 && blk_belegt == 0)
-        notify("Leser: Speicher des Mods ist frei und bleibt es (%d Runden)", runden);
+        notify("Reader: mod memory is free and stays so (%d rounds)", runden);
     else
-        notify("Leser: %d Byte belegt, %d Aenderungen in %d Runden - siehe leser.log",
+        notify("Reader: %d bytes occupied, %d changes in %d rounds - see leser.log",
                frei_belegt + blk_belegt, aenderungen, runden);
     return 0;
 }

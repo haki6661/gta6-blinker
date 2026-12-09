@@ -1,56 +1,56 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  *
- * gta6-blinker - Blinker nach dem Navi fuer GTA 6 auf der gejailbreakten PS5.
+ * gta6-blinker - indicators that follow the navigation for GTA 6 on a jailbroken PS5.
  *
- * Sagt das Navi "links abbiegen" oder "rechts abbiegen", setzt das Spiel selbst den passenden
- * Blinker des Fahrzeugs, in dem man sitzt. Dafuer wird ein kleines Stueck eigener Code in das
- * laufende Spiel geschrieben (asm/blinker.S) und im Skript-Takt des Spiels eingehaengt.
- * Danach braucht es dieses Payload nicht mehr: der Mod arbeitet im Spiel.
+ * When the navigation says "turn left" or "turn right", the game itself sets the matching
+ * indicator of the vehicle you are sitting in. For that, a small piece of our own code is
+ * written into the running game (asm/blinker.S) and hooked into the game's script tick.
+ * After that this payload is no longer needed: the mod runs inside the game.
  *
- * Einmal laden schaltet ein, noch einmal laden schaltet aus.
+ * Loading once switches on, loading again switches off.
  *
- * Steht in /data/gta6-blinker/meter eine Zahl, gilt die als Entfernung in Metern, ab der geblinkt
- * wird (Standard 110). 0 schaltet aus.
+ * If /data/gta6-blinker/meter contains a number, it is the distance in meters from which the
+ * indicator blinks (default 110). 0 switches off.
  */
 #define OUT_LOG OUT_DIR "/blinker.log"
 #include "gemein.h"
 #include "blinker.h"
 #include "messer.h"
 
-/* Beide Bloecke liegen an derselben Stelle - es ist immer nur einer eingebaut. */
-_Static_assert(MESSER_ADDR == BLINKER_ADDR, "Messblock und Blinker-Block brauchen dieselbe Adresse");
-_Static_assert(sizeof(MESSER_CODE) <= sizeof(BLINKER_CODE), "Messblock darf nicht der groessere sein");
+/* Both blocks sit at the same place - only one is ever installed. */
+_Static_assert(MESSER_ADDR == BLINKER_ADDR, "measuring block and indicator block need the same address");
+_Static_assert(sizeof(MESSER_CODE) <= sizeof(BLINKER_CODE), "measuring block must not be the larger one");
 
-/* Daten, Ketten-Cave und Block muessen zusammen in die eine Seite passen, die wir
- * ausfuehrbar machen - sonst laeuft der Mod in eine Seite, die es nicht ist. */
+/* Data, chain cave and block must all fit into the one page we make executable -
+ * otherwise the mod ends up running in a page that is not executable. */
 _Static_assert(BLINKER_ADDR + sizeof(BLINKER_CODE) <= CODE_SEITE + CODE_SEITE_LEN,
-               "Block passt nicht mehr in die Seite, die ausfuehrbar gemacht wird");
-_Static_assert(BLINKER_DATEN >= CODE_SEITE, "die Daten liegen vor der Seite");
+               "block no longer fits in the page that is made executable");
+_Static_assert(BLINKER_DATEN >= CODE_SEITE, "the data lies before the page");
 _Static_assert(BLINKER_SPERRE >= MY_CAVE + MY_CAVE_LEN,
-               "die Sperre darf den Ketten-Cave nicht ueberschreiben");
-_Static_assert(BLINKER_SPERRE % 4 == 0, "die Sperre muss ausgerichtet liegen");
+               "the lock must not overwrite the chain cave");
+_Static_assert(BLINKER_SPERRE % 4 == 0, "the lock must be aligned");
 
-/* Laenge der Strangtabelle der Messfassung: acht Plaetze zu je 16 Byte (Kennung, Anzahl).
- * Beim Blinker liegt an derselben Adresse nur der Takt-Zaehler, die restlichen Byte sind frei. */
+/* Length of the thread table of the measuring build: eight slots of 16 bytes each (id, count).
+ * With the indicator, only the tick counter sits at the same address, the remaining bytes are free. */
 #define MESSER_TAB_LEN 128
 
-/* Messfassung (asm/messer.S): ruft nichts, zaehlt nur, von wie vielen Straengen die
- * Einhaengestelle gerufen wird. Angeschaltet durch die Datei MESS_FILE. Hintergrund ist der
- * Absturz vom 09.12.2026 - der Blinker-Block hat keine Absicherung gegen gleichzeitiges
- * Betreten, und ob er eine braucht, haengt genau an dieser Zahl. */
+/* Measuring build (asm/messer.S): calls nothing, only counts how many threads call the
+ * hook site. Switched on by the file MESS_FILE. Background is the crash of 09.12.2026 - the
+ * indicator block has no protection against concurrent entry, and whether it needs one
+ * depends on exactly this number. */
 static int g_messen = 0;
 static const uint8_t *g_code = BLINKER_CODE;
 static size_t g_code_len = sizeof(BLINKER_CODE);
 
 #define METER_FILE OUT_DIR "/meter"
-#define MESS_FILE OUT_DIR "/messen"      /* vorhanden -> Messfassung statt Blinker */
+#define MESS_FILE OUT_DIR "/measure"     /* present -> measuring build instead of indicator */
 #define SCHWELLE_STD 110.0f
-/* Nachlauf in Takten des Skript-Takts: so lange bleibt der Blinker nach der Anweisung noch an.
- * Die Entfernung faellt schon an der Kreuzung auf 0, ohne Nachlauf ginge er dort aus statt
- * waehrend des Abbiegens zu laufen. Gemessen am 08.12.2026 ueber BLINKER_TAKT: die Stelle
- * Nachlauf in **Millisekunden** echter Spielzeit (Zaehler SPIELZEIT), nicht in Takten: die
- * Aufrufstelle laeuft je nach Last zwischen 640 und 1400 Mal je Sekunde, ein Takt-Zaehler
- * waere also keine verlaessliche Zeit. */
+/* Run-on in ticks of the script tick: this long the indicator stays on after the instruction.
+ * The distance drops to 0 already at the junction, without run-on it would go off there instead
+ * of running during the turn. Measured on 08.12.2026 via BLINKER_TAKT: the site
+ * Run-on in **milliseconds** of real game time (counter SPIELZEIT), not in ticks: the
+ * call site runs between 640 and 1400 times per second depending on load, so a tick counter
+ * would not be a reliable time. */
 #define NACHLAUF_STD 1000u
 
 static int wr(pid_t pid, uint64_t addr, const void *src, size_t len)
@@ -59,7 +59,7 @@ static int wr(pid_t pid, uint64_t addr, const void *src, size_t len)
     return kernel_proc_copyin(pid, (void *)src, (intptr_t)addr, len);
 }
 
-/* Schreibt und liest zurueck; bei Code-Seiten notfalls mit gelockertem Seitenschutz. */
+/* Writes and reads back; for code pages, if necessary with relaxed page protection. */
 static int wr_checked(pid_t pid, uint64_t addr, const uint8_t *src, size_t len, const char *was)
 {
     uint8_t ist[512];
@@ -68,23 +68,23 @@ static int wr_checked(pid_t pid, uint64_t addr, const uint8_t *src, size_t len, 
         const intptr_t seite = (intptr_t)(addr & ~0x3FFFULL);
         const size_t spanne = (size_t)((addr + len) - (uint64_t)seite);
         if (versuch == 1) {
-            out("%s - Schreiben kam nicht an, lockere den Seitenschutz", was);
+            out("%s - write did not land, relaxing page protection", was);
             kernel_mprotect(pid, seite, spanne, PROT_READ | PROT_WRITE | PROT_EXEC);
         }
         const int rc = wr(pid, addr, src, len);
         const int rr = rd(pid, addr, ist, len);
         if (versuch == 1) kernel_mprotect(pid, seite, spanne, PROT_READ | PROT_EXEC);
         if (rr == 0 && memcmp(ist, src, len) == 0) return 0;
-        out("%s - Schreiben %d, Zuruecklesen %d, Inhalt stimmt nicht", was, rc, rr);
+        out("%s - write %d, readback %d, content does not match", was, rc, rr);
     }
     return -1;
 }
 
 static void put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
 
-/* Der Ketten-Cave, 10 Byte: erst unser Blinker-Block, dann weiter zum bisherigen Ziel.
- * Der Block sichert alle Register, auch rdi, das die Sperrfunktion erwartet. Der Sprung
- * laesst die Ruecksprungadresse der Aufrufstelle stehen, das Ziel laeuft also wie zuvor. */
+/* The chain cave, 10 bytes: first our indicator block, then on to the existing target.
+ * The block saves all registers, including rdi, which the lock function expects. The jump
+ * leaves the return address of the call site in place, so the target runs as before. */
 static void cave_build(uint8_t c[MY_CAVE_LEN], uint64_t ziel)
 {
     static const uint8_t t[MY_CAVE_LEN] = {
@@ -96,7 +96,7 @@ static void cave_build(uint8_t c[MY_CAVE_LEN], uint64_t ziel)
     put32(c + 0x06, (uint32_t)(int32_t)((int64_t)ziel - (int64_t)(MY_CAVE + MY_CAVE_LEN)));
 }
 
-/* Liest die Aufrufstelle und sagt, worauf sie zeigt. */
+/* Reads the call site and says what it points to. */
 static int site_read(pid_t pid, uint8_t site[5], uint64_t *ziel)
 {
     if (rd(pid, HOOK_SITE, site, 5) != 0) return -1;
@@ -106,9 +106,9 @@ static int site_read(pid_t pid, uint8_t site[5], uint64_t *ziel)
     return 0;
 }
 
-/* Sagt, welcher Block an der Codestelle steht: 1 Messfassung, 0 Blinker, -1 unklar.
- * Damit richtet sich das Aushaengen nach dem Spiel und nicht nach der Schalterdatei - sonst
- * koennte die Messfassung geraeumt werden, als waere sie der Blinker, oder umgekehrt. */
+/* Says which block is at the code location: 1 measuring build, 0 indicator, -1 unclear.
+ * That way unhooking follows the game and not the switch file - otherwise the measuring
+ * build could be cleared as if it were the indicator, or the other way round. */
 static int welcher_block(pid_t pid)
 {
     uint8_t blk[sizeof(BLINKER_CODE)];
@@ -120,21 +120,21 @@ static int welcher_block(pid_t pid)
     return -1;
 }
 
-/* Nullt den Takt-Zaehler des Blinkers bzw. die ganze Strangtabelle der Messfassung. */
+/* Zeroes the indicator's tick counter, or the whole thread table of the measuring build. */
 static void zaehler_nullen(pid_t pid)
 {
     static const uint8_t leer[MESSER_TAB_LEN] = {0};
     wr(pid, BLINKER_TAKT, leer, g_messen ? MESSER_TAB_LEN : 4);
 }
 
-/* Liest die Zaehler der Messfassung und schreibt sie ins Protokoll. So kommt man an das
- * Ergebnis, ohne im Spielspeicher lesen zu muessen: einmal laden, fahren, wieder laden. */
+/* Reads the counters of the measuring build and writes them to the log. That gets you the
+ * result without reading game memory yourself: load once, drive, load again. */
 static void mess_bericht(pid_t pid)
 {
     uint32_t m[4] = {0};
     uint64_t tab[MESSER_TAB_LEN / 8] = {0};
     if (rd(pid, MESSER_MESS, m, sizeof(m)) != 0 || rd(pid, MESSER_TAB, tab, sizeof(tab)) != 0) {
-        out("Messwerte nicht lesbar");
+        out("Measurement values not readable");
         return;
     }
     int straenge = 0;
@@ -143,156 +143,156 @@ static void mess_bericht(pid_t pid)
         if (!tab[i * 2]) continue;
         ++straenge;
         summe += (unsigned long long)tab[i * 2 + 1];
-        out("  Strang %d: Stapel %llx, %llu Durchlaeufe", straenge,
+        out("  Thread %d: stack %llx, %llu passes", straenge,
             (unsigned long long)tab[i * 2], (unsigned long long)tab[i * 2 + 1]);
     }
-    out("Messung: %d Strang/Straenge, %u Takte, %u mal Sperre belegt, %u mal Tabelle voll",
+    out("Measurement: %d thread(s), %u ticks, lock busy %u times, table full %u times",
         straenge, m[1], m[2], m[3]);
     if (summe != (unsigned long long)m[1])
-        out("Summe der Strang-Zaehler %llu weicht von %u ab - das Zaehlen je Strang ist nicht atomar",
+        out("Sum of the per-thread counters %llu differs from %u - counting per thread is not atomic",
             summe, m[1]);
-    notify("Messblock: %d Strang/Straenge, %u Takte, %u Kollisionen", straenge, m[1], m[2]);
+    notify("Measuring block: %d thread(s), %u ticks, %u collisions", straenge, m[1], m[2]);
 }
 
-/* Prueft alles lesend, schreibt dann erst den Code und zuletzt den Aufruf. */
+/* Checks everything read-only, then writes the code first and the call last. */
 static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
 {
     uint8_t site[5], cave[0x20], code[MY_CAVE_LEN] = {0}, blk[sizeof(BLINKER_CODE)];
-    const size_t clen = g_code_len;     /* Laenge des Blocks, der eingebaut werden soll */
+    const size_t clen = g_code_len;     /* length of the block to be installed */
     uint64_t ziel = 0;
     const int sr = site_read(pid, site, &ziel);
-    if (sr == -1) { snprintf(msg, mlen, "Aufrufstelle nicht lesbar"); return -1; }
-    if (sr == -2) { snprintf(msg, mlen, "an der Aufrufstelle steht kein Aufruf (%02x)", site[0]); return -1; }
+    if (sr == -1) { snprintf(msg, mlen, "call site not readable"); return -1; }
+    if (sr == -2) { snprintf(msg, mlen, "no call at the call site (%02x)", site[0]); return -1; }
     if (ziel != LOCKFN && ziel != NCALL_CAVE && ziel != MY_CAVE) {
-        snprintf(msg, mlen, "Aufruf zeigt auf fremden Code %llx", (unsigned long long)ziel); return -1;
+        snprintf(msg, mlen, "call points to foreign code %llx", (unsigned long long)ziel); return -1;
     }
     if (rd(pid, MY_CAVE, cave, sizeof(cave)) != 0 || rd(pid, BLINKER_ADDR, blk, sizeof(blk)) != 0) {
-        snprintf(msg, mlen, "Codestellen nicht lesbar"); return -1;
+        snprintf(msg, mlen, "code locations not readable"); return -1;
     }
     if (ziel != MY_CAVE) cave_build(code, ziel);
 
-    /* Die Codestelle: leer oder genau der Block, den wir einbauen wollen - sonst Finger weg.
-     * Auch hinter dem Block muss alles auf 0 stehen, sonst liegt dort ein laengerer Vorgaenger. */
+    /* The code location: empty or exactly the block we want to install - otherwise hands off.
+     * Behind the block everything must be 0 too, otherwise a longer predecessor sits there. */
     int bleer = 1, unser_blk = memcmp(blk, g_code, clen) == 0;
     for (size_t i = 0; i < sizeof(blk); ++i) if (blk[i]) bleer = 0;
     for (size_t i = clen; i < sizeof(blk); ++i) if (blk[i]) unser_blk = 0;
     if (!bleer && !unser_blk) {
-        snprintf(msg, mlen, "Codestelle ist belegt und nicht unser Code"); return -1;
+        snprintf(msg, mlen, "code location is occupied and not our code"); return -1;
     }
 
-    /* Der Ketten-Cave: leer, oder unser Code (dann bleibt das bisherige Kettenziel stehen). */
+    /* The chain cave: empty, or our code (then the existing chain target stays). */
     if (ziel != MY_CAVE) {
         int leer = 1, unser = cave[0] == 0xE8 && cave[5] == 0xE9 &&
                               memcmp(cave + 1, code + 1, 4) == 0;
         for (size_t i = 0; i < sizeof(cave); ++i) if (cave[i]) leer = 0;
         for (size_t i = MY_CAVE_LEN; i < sizeof(cave); ++i) if (cave[i]) unser = 0;
-        if (!leer && !unser) { snprintf(msg, mlen, "Ketten-Cave ist belegt und nicht unser Code"); return -1; }
+        if (!leer && !unser) { snprintf(msg, mlen, "chain cave is occupied and not our code"); return -1; }
     }
 
-    /* Die Seite muss ausfuehrbar sein, **bevor** der Aufruf dorthin zeigt. Bis zum 09.12.2026
-     * hat der Mod darauf gehofft, dass sie es schon ist: wr_checked schreibt im ersten Versuch
-     * ueber den Kern, und der umgeht den Seitenschutz, lockert ihn also nie. Gestern lief der
-     * Block trotzdem - vermutlich, weil das Handy-Payload die Seite fuer sein ncall ausfuehrbar
-     * gemacht hatte und unser Block Mitnutzer war. Allein ging es zweimal schief.
-     * Zurueckgesetzt wird das nicht: der Block muss ausfuehrbar bleiben, und was vorher dort
-     * stand, wissen wir nicht. */
+    /* The page must be executable **before** the call points there. Until 09.12.2026
+     * the mod hoped it already was: wr_checked writes via the kernel on the first try,
+     * which bypasses page protection and so never relaxes it. Yesterday the block ran
+     * anyway - probably because the phone payload had made the page executable for its ncall
+     * and our block was a co-user. Alone it went wrong twice.
+     * This is not reverted: the block must stay executable, and we do not know what was
+     * there before. */
     if (kernel_mprotect(pid, (intptr_t)CODE_SEITE, CODE_SEITE_LEN,
                         PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
-        snprintf(msg, mlen, "Seite %llx liess sich nicht ausfuehrbar machen",
+        snprintf(msg, mlen, "page %llx could not be made executable",
                  (unsigned long long)CODE_SEITE);
         return -1;
     }
-    out("Seite %llx auf lesen/schreiben/ausfuehren gesetzt",
+    out("page %llx set to read/write/execute",
         (unsigned long long)CODE_SEITE);
 
-    /* Der Nachlauf haengt am Millisekunden-Zaehler des Spiels. Bevor wir uns darauf verlassen,
-     * zweimal lesen: laeuft er nicht wie eine Uhr, ist die Adresse falsch (andere Spielversion)
-     * und der Blinker wuerde nach dem Abbiegen nie wieder ausgehen. Dann lieber nicht
-     * einhaengen. */
+    /* The run-on depends on the game's millisecond counter. Before we rely on it, read it
+     * twice: if it does not run like a clock, the address is wrong (other game version)
+     * and the indicator would never go off again after the turn. Better not to hook
+     * then. */
     if (!g_messen) {
         uint32_t t0 = 0, t1 = 0;
         if (rd(pid, SPIELZEIT, &t0, 4) != 0) {
-            snprintf(msg, mlen, "Spielzeit-Zaehler nicht lesbar - unveraendert"); return -1;
+            snprintf(msg, mlen, "game time counter not readable - unchanged"); return -1;
         }
         usleep(300 * 1000);
         if (rd(pid, SPIELZEIT, &t1, 4) != 0) {
-            snprintf(msg, mlen, "Spielzeit-Zaehler nicht lesbar - unveraendert"); return -1;
+            snprintf(msg, mlen, "game time counter not readable - unchanged"); return -1;
         }
-        const uint32_t gelaufen = t1 - t0;      /* u32, ueberlaufsicher */
+        const uint32_t gelaufen = t1 - t0;      /* u32, overflow-safe */
         if (gelaufen < 150u || gelaufen > 600u) {
-            out("Spielzeit %llx: %u -> %u, in 300 ms um %u gelaufen - keine Uhr",
+            out("Game time %llx: %u -> %u, advanced by %u in 300 ms - not a clock",
                 (unsigned long long)SPIELZEIT, t0, t1, gelaufen);
             snprintf(msg, mlen,
-                     "Spielzeit-Zaehler laeuft nicht wie erwartet (%u statt ~300 in 300 ms) -"
-                     " falsche Spielversion? Nicht eingehaengt", gelaufen);
+                     "game time counter does not run as expected (%u instead of ~300 in 300 ms) -"
+                     " wrong game version? Not hooked", gelaufen);
             return -1;
         }
-        out("Spielzeit laeuft: in 300 ms um %u Millisekunden weiter", gelaufen);
+        out("Game time running: advanced %u milliseconds in 300 ms", gelaufen);
     }
 
-    /* Erst die Daten, dann der Code: so laeuft der Block nie mit unklaren Werten an. */
+    /* Data first, then the code: that way the block never starts with undefined values. */
     uint8_t daten[16] = {0};
     if (!g_messen) {
         const uint32_t nachlauf = NACHLAUF_STD;
         memcpy(daten, &schwelle, 4);
         memcpy(daten + 8, &nachlauf, 4);
     }
-    /* Die Sperre muss auf 0 stehen, sonst laeuft der Block nie an. Sie liegt ausserhalb der
-     * 16 Byte Daten, wird also eigens genullt. */
+    /* The lock must be 0, otherwise the block never starts. It lies outside the
+     * 16 bytes of data, so it is zeroed separately. */
     { const uint8_t null4[4] = {0}; wr(pid, BLINKER_SPERRE, null4, 4); }
     zaehler_nullen(pid);
-    if (wr_checked(pid, BLINKER_DATEN, daten, sizeof(daten), "Daten") != 0) {
-        snprintf(msg, mlen, "Daten liessen sich nicht schreiben"); return -1;
+    if (wr_checked(pid, BLINKER_DATEN, daten, sizeof(daten), "Data") != 0) {
+        snprintf(msg, mlen, "data could not be written"); return -1;
     }
     if (bleer && wr_checked(pid, BLINKER_ADDR, g_code, clen,
-                            g_messen ? "Messblock" : "Blinker-Code") != 0) {
-        snprintf(msg, mlen, "Code liess sich nicht schreiben"); return -1;
+                            g_messen ? "Measuring block" : "Indicator code") != 0) {
+        snprintf(msg, mlen, "code could not be written"); return -1;
     }
     if (ziel == MY_CAVE) {
-        snprintf(msg, mlen, g_messen ? "stand schon im Spiel, Zaehler genullt"
-                                     : "stand schon im Spiel, Schwelle neu gesetzt");
+        snprintf(msg, mlen, g_messen ? "already in the game, counters zeroed"
+                                     : "already in the game, threshold set anew");
         return 0;
     }
-    if (wr_checked(pid, MY_CAVE, code, MY_CAVE_LEN, "Ketten-Cave") != 0) {
-        snprintf(msg, mlen, "Ketten-Cave liess sich nicht schreiben - Aufruf unveraendert"); return -1;
+    if (wr_checked(pid, MY_CAVE, code, MY_CAVE_LEN, "Chain cave") != 0) {
+        snprintf(msg, mlen, "chain cave could not be written - call unchanged"); return -1;
     }
 
-    /* Nur das rel32 umbiegen, das E8 bleibt stehen. Die vier Byte liegen an einer durch 4
-     * teilbaren Adresse (gemein.h sichert das zu), ein Strang sieht also immer entweder das
-     * alte oder das neue Ziel - nie eine halb geschriebene Anweisung. Deshalb muss das Spiel
-     * dafuer nicht angehalten werden: ein kurz angehaltenes Spiel mit 60 Threads und offenen
-     * GPU-Auftraegen war nach den Abstuerzen vom 09.12.2026 selbst ein Verdaechtiger.
-     * Misslingt das Schreiben, hat sich nichts geaendert - wr_checked liest zurueck. */
+    /* Only redirect the rel32, the E8 stays. The four bytes lie at an address divisible by 4
+     * (gemein.h guarantees that), so a thread always sees either the old or the new target -
+     * never a half-written instruction. That is why the game does not need to be stopped
+     * for this: a briefly stopped game with 60 threads and open GPU jobs was itself a suspect
+     * after the crashes of 09.12.2026.
+     * If the write fails, nothing has changed - wr_checked reads back. */
     uint8_t rel_neu[4];
     put32(rel_neu, (uint32_t)(int32_t)((int64_t)MY_CAVE - (int64_t)(HOOK_SITE + 5)));
-    if (wr_checked(pid, HOOK_SITE + 1, rel_neu, 4, "Ziel des Aufrufs") != 0) {
-        snprintf(msg, mlen, "Aufruf liess sich nicht umbiegen - unveraendert"); return -1;
+    if (wr_checked(pid, HOOK_SITE + 1, rel_neu, 4, "Call target") != 0) {
+        snprintf(msg, mlen, "call could not be redirected - unchanged"); return -1;
     }
-    snprintf(msg, mlen, "%s eingehaengt, kettet vor %s",
-             g_messen ? "Messblock" : "Blinker",
-             ziel == LOCKFN ? "der Sperrfunktion" : "ncall von gta6-phone");
+    snprintf(msg, mlen, "%s hooked, chained ahead of %s",
+             g_messen ? "measuring block" : "indicators",
+             ziel == LOCKFN ? "the lock function" : "ncall from gta6-phone");
     return 0;
 }
 
-/* Biegt den Aufruf auf das Ziel zurueck, das unser Cave aufruft. Der Code bleibt liegen. */
+/* Redirects the call back to the target our cave calls. The code stays in place. */
 static int aushaengen(pid_t pid, char *msg, size_t mlen)
 {
     uint8_t site[5], code[MY_CAVE_LEN]; uint64_t ziel = 0;
     const uint8_t null[8] = {0};
     if (site_read(pid, site, &ziel) != 0 || rd(pid, MY_CAVE, code, sizeof(code)) != 0) {
-        snprintf(msg, mlen, "nicht lesbar"); return -1;
+        snprintf(msg, mlen, "not readable"); return -1;
     }
-    if (ziel != MY_CAVE) { snprintf(msg, mlen, "war nicht eingehaengt"); return 0; }
-    /* Den Blinker selbst ausschalten lassen: mit einer winzigen Schwelle liegt jede Entfernung
-     * darueber, der Block nimmt also den Zweig "aus" und ruft das Native fuer beide Seiten.
-     * Eine Schwelle von 0 wuerde ihn stattdessen stilllegen und den Blinker anlassen.
-     * Der Nachlauf muss vorher weg, sonst wartet der Block damit bis zu zwei Sekunden. */
+    if (ziel != MY_CAVE) { snprintf(msg, mlen, "was not hooked"); return 0; }
+    /* Let the indicator switch itself off: with a tiny threshold every distance lies
+     * above it, so the block takes the "off" branch and calls the native for both sides.
+     * A threshold of 0 would instead shut it down and leave the indicator on.
+     * The run-on must go first, otherwise the block waits up to two seconds with it. */
     if (!g_messen) {
         const float winzig = 1e-6f; uint8_t w[4];
         memcpy(w, &winzig, 4);
         wr(pid, BLINKER_DATEN + 8, null, 8);
         wr(pid, BLINKER_DATEN, w, 4);
-        usleep(200000);                 /* rund ein Dutzend Takte */
+        usleep(200000);                 /* about a dozen ticks */
         wr(pid, BLINKER_DATEN, null, 8);
         wr(pid, BLINKER_DATEN + 8, null, 8);
     } else {
@@ -302,16 +302,16 @@ static int aushaengen(pid_t pid, char *msg, size_t mlen)
     int32_t rel; memcpy(&rel, code + 6, 4);
     const uint64_t zurueck = MY_CAVE + MY_CAVE_LEN + (uint64_t)(int64_t)rel;
     if (zurueck != LOCKFN && zurueck != NCALL_CAVE) {
-        snprintf(msg, mlen, "unser Cave kettet auf %llx - nicht zurueckgebogen", (unsigned long long)zurueck);
+        snprintf(msg, mlen, "our cave chains to %llx - not redirected back", (unsigned long long)zurueck);
         return -1;
     }
-    uint8_t rel_alt[4];     /* wieder nur die vier Byte des Ziels, ohne SIGSTOP */
+    uint8_t rel_alt[4];     /* again only the four bytes of the target, without SIGSTOP */
     put32(rel_alt, (uint32_t)(int32_t)((int64_t)zurueck - (int64_t)(HOOK_SITE + 5)));
-    const int rc = wr_checked(pid, HOOK_SITE + 1, rel_alt, 4, "Ziel des Aufrufs zurueck");
+    const int rc = wr_checked(pid, HOOK_SITE + 1, rel_alt, 4, "Call target restored");
     if (rc == 0) {
-        /* Aufraeumen, damit sich spaeter auch eine geaenderte Fassung einspielen laesst:
-         * der Einbau besteht darauf, dass die Codestellen leer sind oder genau unser Code.
-         * Erst eine halbe Sekunde warten - danach ruft nichts mehr in den Block hinein. */
+        /* Clean up so that a changed build can be installed later too:
+         * the installer insists that the code locations are empty or exactly our code.
+         * Wait half a second first - after that nothing calls into the block any more. */
         static const uint8_t leer[256] = {0};
         usleep(500000);
         for (size_t o = 0; o < sizeof(BLINKER_CODE); o += sizeof(leer)) {
@@ -319,11 +319,11 @@ static int aushaengen(pid_t pid, char *msg, size_t mlen)
             wr(pid, BLINKER_ADDR + o, leer, n);
         }
         wr(pid, MY_CAVE, leer, MY_CAVE_LEN);
-        wr(pid, BLINKER_TAKT, leer, MESSER_TAB_LEN);   /* Takt-Zaehler bzw. Strangtabelle */
-        out("Code geraeumt: Block, Ketten-Cave und Takt-Zaehler stehen wieder auf 0");
+        wr(pid, BLINKER_TAKT, leer, MESSER_TAB_LEN);   /* tick counter or thread table */
+        out("Code cleared: block, chain cave and tick counter are 0 again");
     }
-    snprintf(msg, mlen, rc == 0 ? "ausgehaengt, Aufruf zeigt wieder auf %llx"
-                                : "Zurueckschreiben fehlgeschlagen (%llx)", (unsigned long long)zurueck);
+    snprintf(msg, mlen, rc == 0 ? "unhooked, call points to %llx again"
+                                : "write-back failed (%llx)", (unsigned long long)zurueck);
     return rc;
 }
 
@@ -344,33 +344,33 @@ int main(void)
     char msg[200] = "";
     mkdir(OUT_DIR, 0777);
     g_log = fopen(OUT_LOG, "a");
-    out("--- gta6-blinker gestartet ---");
+    out("--- gta6-blinker started ---");
     if (access(MESS_FILE, F_OK) == 0) {
         g_messen = 1;
         g_code = MESSER_CODE;
         g_code_len = sizeof(MESSER_CODE);
-        out("Messfassung: der Block ruft nichts, er zaehlt nur die Straenge");
+        out("Measuring build: the block calls nothing, it only counts the threads");
     }
 
-    const pid_t pid = spiel_holen("Blinker");
+    const pid_t pid = spiel_holen("Indicators");
     if (!pid) return 1;
 
-    /* Einmal laden schaltet ein, noch einmal laden schaltet aus. */
+    /* Loading once switches on, loading again switches off. */
     uint8_t site[5]; uint64_t ziel = 0;
     const int sr = site_read(pid, site, &ziel);
-    if (sr != 0) { notify("Blinker: Aufrufstelle nicht lesbar"); return 1; }
+    if (sr != 0) { notify("Indicators: call site not readable"); return 1; }
 
     const float schwelle = schwelle_lesen();
 
-    /* Steht schon etwas von uns im Spiel, entscheidet der Speicher, was es ist. */
+    /* If something of ours is already in the game, memory decides what it is. */
     if (ziel == MY_CAVE) {
         const int drin = welcher_block(pid);
         if (drin < 0) {
-            out("An der Codestelle steht weder der Blinker noch die Messfassung - "
-                "es wird nur der Aufruf zurueckgebogen, nichts geraeumt");
+            out("At the code location there is neither the indicator nor the measuring build - "
+                "only the call is redirected back, nothing is cleared");
         } else if (drin != g_messen) {
-            out("Im Spiel steht %s - danach richtet sich dieser Lauf",
-                drin ? "die Messfassung" : "der Blinker");
+            out("The game contains %s - this run follows that",
+                drin ? "the measuring build" : "the indicator");
             g_messen = drin;
             g_code = drin ? MESSER_CODE : BLINKER_CODE;
             g_code_len = drin ? sizeof(MESSER_CODE) : sizeof(BLINKER_CODE);
@@ -379,27 +379,27 @@ int main(void)
     }
     if (ziel == MY_CAVE && schwelle > 0.0f) {
         const int rc = aushaengen(pid, msg, sizeof(msg));
-        out("aus: %s", msg);
-        notify(rc == 0 ? (g_messen ? "Messblock aus" : "Blinker aus") : "Blinker: %s", msg);
+        out("off: %s", msg);
+        notify(rc == 0 ? (g_messen ? "Measuring block off" : "Indicators off") : "Indicators: %s", msg);
         return rc == 0 ? 0 : 1;
     }
     if (schwelle <= 0.0f) {
         const int rc = aushaengen(pid, msg, sizeof(msg));
-        out("aus (Schwelle 0): %s", msg);
-        notify(rc == 0 ? "Blinker aus (0 in meter)" : "Blinker: %s", msg);
+        out("off (threshold 0): %s", msg);
+        notify(rc == 0 ? "Indicators off (0 in meter)" : "Indicators: %s", msg);
         return rc == 0 ? 0 : 1;
     }
     const int rc = einhaengen(pid, schwelle, msg, sizeof(msg));
-    out("an: %s", msg);
+    out("on: %s", msg);
     if (rc == 0) {
         int32_t kennung = 0; float dist = 0.0f;
         rd(pid, NAVI_ID, &kennung, 4);
         rd(pid, NAVI_DIST, &dist, 4);
-        out("Navi gerade: Kennung %d, Entfernung %.2f m", (int)kennung, (double)dist);
-        if (g_messen) notify("Messblock an - ruft nichts, zaehlt nur die Straenge");
-        else notify("Blinker an, ab %.0f m", (double)schwelle);
+        out("Navigation now: id %d, distance %.2f m", (int)kennung, (double)dist);
+        if (g_messen) notify("Measuring block on - calls nothing, only counts the threads");
+        else notify("Indicators on, from %.0f m", (double)schwelle);
     } else {
-        notify("Blinker: %s", msg);
+        notify("Indicators: %s", msg);
     }
     return rc == 0 ? 0 : 1;
 }
