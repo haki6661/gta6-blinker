@@ -9,8 +9,9 @@ LESER  := gta6-blinker-leser.elf
 NAVI   := gta6-blinker-navi.elf
 FAHRZ  := gta6-blinker-fahrzeug.elf
 LEUCHT := gta6-blinker-leuchten.elf
+ENTSP  := gta6-blinker-entsperren.elf
 CFLAGS := -std=gnu11 -Wall -Wextra -O2
-all: $(ELF) $(LESER) $(NAVI) $(FAHRZ) $(LEUCHT)
+all: $(ELF) $(LESER) $(NAVI) $(FAHRZ) $(LEUCHT) $(ENTSP)
 $(ELF): main.c gemein.h blinker.h messer.h
 	$(CC) $(CFLAGS) -o $@ main.c
 # The reader includes only gemein.h and therefore has no write function.
@@ -25,5 +26,8 @@ $(FAHRZ): fahrzeug.c gemein.h
 # The light check walks the game function's path by reading: gemein.h only.
 $(LEUCHT): leuchten.c gemein.h
 	$(CC) $(CFLAGS) -o $@ leuchten.c
+# TEST, writes one byte into the game: lifts the block on the indicators and watches.
+$(ENTSP): entsperren.c gemein.h
+	$(CC) $(CFLAGS) -o $@ entsperren.c
 clean:
-	rm -f $(ELF) $(LESER) $(NAVI) $(FAHRZ) $(LEUCHT)
+	rm -f $(ELF) $(LESER) $(NAVI) $(FAHRZ) $(LEUCHT) $(ENTSP)

@@ -62,6 +62,9 @@
 .set ZUHANDLE,   0x00C962F0     /* object -> 16-byte handle: (rdi=obj, rsi=&out16, edx=2) */
 .set SPIELZEIT,  0x0EB99610     /* millisecond counter of the game (u32, wraps around) */
 .set NATIVE,     0x071B07F0     /* SET_VEHICLE_INDICATOR_LIGHTS */
+.set LEUCHTEN,   0x01217640     /* index of the car -> its light object; table lookup, no stack */
+.set L_SPERRE,   0x28           /* in the light object: mask of the lights that are blocked */
+.set FREI,       -0xC001        /* all ones but bits 14 (right) and 15 (left), as a signed imm32 */
 .set ABZUG,      DATEN
 .set STAND,      DATEN+4
 .set NACHLAUF,   DATEN+8
@@ -151,14 +154,14 @@ ansage_steht:
     add  edx, 1                 /* even -> 1 left, odd -> 2 right */
     jmp  vergleich
 keine_anweisung:
-    mov  dword ptr ds:[ANSAGE], 0
+    and  dword ptr ds:[ANSAGE], 0   /* and, not mov: three bytes shorter, flags are free here */
 aus:
     xor  edx, edx
 .endif
 vergleich:
     test edx, edx
     je   kein_soll
-    mov  dword ptr ds:[ABLAUF], 0    /* indicator should be on: a running deadline lapses */
+    and  dword ptr ds:[ABLAUF], 0    /* indicator should be on: a running deadline lapses */
     cmp  edx, ds:[STAND]
     je   fertig                 /* nothing changed: no call, the game keeps blinking by itself */
     jmp  handeln
@@ -185,7 +188,7 @@ frist_pruefen:
     mov  ecx, ds:[SPIELZEIT]
     sub  ecx, eax
     js   fertig                 /* deadline not reached; overflow-safe thanks to the sign test */
-    mov  dword ptr ds:[ABLAUF], 0
+    and  dword ptr ds:[ABLAUF], 0
 handeln:
     mov  [rsp+L_SOLL], edx
 
@@ -211,16 +214,31 @@ zweites:
 gefunden:
     test r11, r11
     jne  nimm_handle
-    mov  dword ptr ds:[STAND], 0   /* in no vehicle: just remember */
-    mov  dword ptr ds:[ABLAUF], 0
+    and  dword ptr ds:[STAND], 0   /* in no vehicle: just remember */
+    and  dword ptr ds:[ABLAUF], 0
     jmp  fertig
 nimm_handle:
 .ifdef DIAG
     mov  qword ptr ds:[DIAG+0x20], r11      /* the vehicle we hand to the game function */
 .endif
+    /* Lift the block on the two indicators first. The light switch behind the native
+     * (0x68BF90) drops every ordinary request for a light whose bit is set in the mask at
+     * +0x28 of the car's light object, in silence, and the native makes ordinary requests. The
+     * game sets those bits itself - seen on 10.12.2026 in a car from the street, where both
+     * indicators were off and blocked and the mod's calls went nowhere, and seen again within
+     * two seconds of clearing them by hand. So they are cleared here, right before the call.
+     * LEUCHTEN is the lookup the native itself uses. It touches eax, edi and rcx only (read
+     * from its bytes), which is why r11 may live across this one call. */
+    mov  edi, [r11+P_HANDLE]
+    call LEUCHTEN
+    test rax, rax
+    je   ohne_leuchten
+    lock and qword ptr [rax+L_SPERRE], FREI
+ohne_leuchten:
     mov  rdi, r11
     lea  rsi, [rsp+L_HANDLE]
-    mov  edx, 2
+    push 2
+    pop  rdx
     call ZUHANDLE
 
     /* Call frame of the native: pointer to the arguments, pointer to the result, count */
@@ -231,11 +249,10 @@ nimm_handle:
     mov  dword ptr [rsp+L_KTX+0x10], 4
 
     /* "on" needs one call, "off" two - first side 1, then side 0 */
-    mov  eax, 1
+    xor  eax, eax
     cmp  dword ptr [rsp+L_SOLL], 0
-    jne  anzahl_steht
-    mov  eax, 2
-anzahl_steht:
+    sete al
+    inc  eax
     mov  [rsp+L_REST], eax
 
 schleife:
