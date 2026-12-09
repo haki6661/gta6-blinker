@@ -115,6 +115,12 @@ _start:
     /* Target state: 0 off, 1 left, 2 right.
      * Both navigation values are non-negative floats; for those the integer
      * comparison behaves like the float comparison, so no SSE. */
+.ifdef ZWANG
+    /* Test build (tools/asm.sh ... ZWANG=2 DIAG=<address>): no navigation at all, the target
+     * state is forced. The decision logic is left out, and the bytes it saves pay for the
+     * diagnostic stores below - the block must stay inside its 544 reserved bytes. */
+    mov  edx, ZWANG
+.else
     mov  edx, ds:[NAVI_DIST]
     test edx, edx
     je   keine_anweisung        /* exactly 0: no instruction is running */
@@ -148,6 +154,7 @@ keine_anweisung:
     mov  dword ptr ds:[ANSAGE], 0
 aus:
     xor  edx, edx
+.endif
 vergleich:
     test edx, edx
     je   kein_soll
@@ -190,6 +197,10 @@ handeln:
     call AUFLOESER
     test rax, rax
     je   fertig
+.ifdef DIAG
+    mov  r8, [rax+P_VEH_A]
+    mov  qword ptr ds:[DIAG+0x08], r8       /* the first of the two vehicle pointers */
+.endif
     mov  r11, [rax+P_VEH_A]
     test byte ptr [rax+P_FLAG], P_BIT
     je   zweites
@@ -204,6 +215,9 @@ gefunden:
     mov  dword ptr ds:[ABLAUF], 0
     jmp  fertig
 nimm_handle:
+.ifdef DIAG
+    mov  qword ptr ds:[DIAG+0x20], r11      /* the vehicle we hand to the game function */
+.endif
     mov  rdi, r11
     lea  rsi, [rsp+L_HANDLE]
     mov  edx, 2
@@ -247,7 +261,16 @@ fuellen:
     mov  [rsp+L_ARGS+0x10], rcx
     mov  [rsp+L_ARGS+0x18], r9
     lea  rdi, [rsp+L_KTX]
+.ifdef DIAG
+    mov  r8, [rsp+L_HANDLE]
+    mov  qword ptr ds:[DIAG+0x28], r8       /* the 16-byte handle, as passed */
+    mov  r8, [rsp+L_HANDLE+8]
+    mov  qword ptr ds:[DIAG+0x30], r8
+.endif
     call NATIVE
+.ifdef DIAG
+    inc  dword ptr ds:[DIAG+0x48]           /* the game function returned this often */
+.endif
     mov  eax, [rsp+L_REST]
     dec  eax
     mov  [rsp+L_REST], eax

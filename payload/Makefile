@@ -6,12 +6,20 @@ else
 endif
 ELF    := gta6-blinker.elf
 LESER  := gta6-blinker-leser.elf
+NAVI   := gta6-blinker-navi.elf
+FAHRZ  := gta6-blinker-fahrzeug.elf
 CFLAGS := -std=gnu11 -Wall -Wextra -O2
-all: $(ELF) $(LESER)
+all: $(ELF) $(LESER) $(NAVI) $(FAHRZ)
 $(ELF): main.c gemein.h blinker.h messer.h
 	$(CC) $(CFLAGS) -o $@ main.c
 # The reader includes only gemein.h and therefore has no write function.
 $(LESER): leser.c gemein.h
 	$(CC) $(CFLAGS) -o $@ leser.c
+# The navi watch also includes only gemein.h: read only.
+$(NAVI): navi.c gemein.h
+	$(CC) $(CFLAGS) -o $@ navi.c
+# The vehicle check also includes only gemein.h: read only.
+$(FAHRZ): fahrzeug.c gemein.h
+	$(CC) $(CFLAGS) -o $@ fahrzeug.c
 clean:
-	rm -f $(ELF) $(LESER)
+	rm -f $(ELF) $(LESER) $(NAVI) $(FAHRZ)
