@@ -92,11 +92,13 @@ on the console permanently, and a save game cannot be broken by the mod.
 
 ### What you should know first
 
-- **It works in the character's own cars. In a car taken from the street it did not.** Tested
-  on 09.12.2026 with one car of each kind: in a random car from traffic the block ran, decided
-  and called the game function, and nothing lit up; in a car that belongs to the character the
-  same build blinked at once. Why is not known yet - the game function returns in silence when
-  one of its own checks fails. If it does not blink for you, try one of your own cars first.
+- **One car did not blink, and nobody knows why yet.** On 09.12.2026 a car taken from the street
+  stayed dark although the block ran, decided and called the game function. A car of the
+  character blinked at once, and so did **another** car from the street the next day - so it is
+  not "street cars", it was something about that one car. The game function returns in silence
+  when one of its own checks fails. If a car does not blink for you: stay in it, run
+  `gta6-blinker-leuchten.elf` (read only) and send `/data/gta6-blinker/leuchten.log` in an
+  issue - it prints what the game function would have found.
 
 - **Where it lives, and what it cannot live with.** The mod needs 537 bytes of code and
   28 bytes of state. Both sit in ranges picked from the modding scene's shared memory map,
@@ -153,7 +155,7 @@ on the console permanently, and a save game cannot be broken by the mod.
 |---|---|
 | No notification on the console | The `elfldr` is not running or listens on a different port |
 | Notification "GTA 6 is not running" | The game was not open. The payload waits up to ten minutes for it |
-| Notification appears, but it never blinks | You are in a car taken from the street - get into one of the character's own (see above). Or v1.2, whose fraction never triggered: take v1.2.1. Or the wrong game version: check that it is **01.002.001** |
+| Notification appears, but it never blinks | One car has done this for a reason not yet known (see above): try another car, and run `gta6-blinker-leuchten.elf` in the dark one. Or v1.2, whose fraction never triggered: take v1.2.1. Or the wrong game version: check that it is **01.002.001** |
 | "code could not be written" | That is v1.2's payload, which could not install at all. Take v1.2.1 |
 | "page ... could not be made executable" | Seen once, cause unknown. Nothing was written; load the payload again |
 | It blinks once and then no more | Another mod has laid itself over the same spot |
@@ -454,9 +456,11 @@ actually build in is under **MIT**:
 
 ## What is still missing
 
-**Cars from the street.** See above: one random car did not blink, one of the character's own
-did. The game function resolves the handle, checks the type, fetches the object that owns the
-lights and only then throws the switch; which of these fails for a street car is not measured.
+**The one car that stayed dark.** See above. The game function resolves the handle, checks the
+type, fetches the car's light object, and the switch then gives up if the light is blocked or
+queues the request if the car does not list that light. `gta6-blinker-leuchten.elf` follows
+that path by reading only; in two cars that blink (one of the character's, one from the street)
+everything was present and nothing blocked. The dark car was gone before it could be read.
 
 **The XML patch has not run on a console.** The payload has, on 09.12.2026: installed and
 removed at the current addresses, the fraction measured over ten turns (0.75 to 0.82 of the
