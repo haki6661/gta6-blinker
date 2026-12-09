@@ -37,7 +37,14 @@
  * Alle Register werden gesichert, auch rdi: der Ketten-Cave springt danach in die
  * Sperrfunktion weiter, die rdi erwartet.
  *
- * Bauen: tools/asm.sh blinker 0x936A000 DATEN=0x9369340 TAKT=0x9369380
+ * Absicherung gegen gleichzeitiges Betreten (SPERRE, 4 Byte): am 09.12.2026 gemessen, dass
+ * die Einhaengestelle von drei Staengen gerufen wird (Stapel 7ee9/7eea/7eeb, 90k/478k/6
+ * Durchlaeufe in knapp sieben Minuten). Laufen zwei zugleich durch den Block, sehen beide
+ * denselben Wechsel und beide rufen das Native. Wer die Sperre nicht bekommt, tut diesmal
+ * nichts - der naechste Takt kommt in Millisekunden. Das ncall von gta6-phone macht an
+ * derselben Stelle dasselbe.
+ *
+ * Bauen: tools/asm.sh blinker 0x936A000 DATEN=0x9369340 TAKT=0x9369380 SPERRE=0x9369360
  */
 .intel_syntax noprefix
 .set NAVI_ID,    0x0B30AD00
@@ -74,6 +81,13 @@ _start:
     push r10
     push r11
     sub  rsp, 0x68              /* 9*8 + 0x68 = 176, der Stapel bleibt ausgerichtet */
+
+    /* Sperre nehmen. Bekommt sie ein anderer Strang gerade nicht her, macht dieser Durchlauf
+     * gar nichts - auch der Takt wird dann nicht gezaehlt. */
+    xor  eax, eax
+    mov  ecx, 1
+    lock cmpxchg dword ptr ds:[SPERRE], ecx
+    jne  raus                   /* schon einer drin */
 
     mov  r10d, ds:[SCHWELLE]
     test r10d, r10d
@@ -189,6 +203,8 @@ fuellen:
     mov  eax, [rsp+L_SOLL]
     mov  ds:[STAND], eax
 fertig:
+    mov  dword ptr ds:[SPERRE], 0   /* Sperre abgeben */
+raus:
     add  rsp, 0x68
     pop  r11
     pop  r10

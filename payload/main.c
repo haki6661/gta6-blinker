@@ -26,6 +26,9 @@ _Static_assert(sizeof(MESSER_CODE) <= sizeof(BLINKER_CODE), "Messblock darf nich
 _Static_assert(BLINKER_ADDR + sizeof(BLINKER_CODE) <= CODE_SEITE + CODE_SEITE_LEN,
                "Block passt nicht mehr in die Seite, die ausfuehrbar gemacht wird");
 _Static_assert(BLINKER_DATEN >= CODE_SEITE, "die Daten liegen vor der Seite");
+_Static_assert(BLINKER_SPERRE >= MY_CAVE + MY_CAVE_LEN,
+               "die Sperre darf den Ketten-Cave nicht ueberschreiben");
+_Static_assert(BLINKER_SPERRE % 4 == 0, "die Sperre muss ausgerichtet liegen");
 
 /* Laenge der Strangtabelle der Messfassung: acht Plaetze zu je 16 Byte (Kennung, Anzahl).
  * Beim Blinker liegt an derselben Adresse nur der Takt-Zaehler, die restlichen Byte sind frei. */
@@ -207,6 +210,9 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
         memcpy(daten, &schwelle, 4);
         memcpy(daten + 8, &nachlauf, 4);
     }
+    /* Die Sperre muss auf 0 stehen, sonst laeuft der Block nie an. Sie liegt ausserhalb der
+     * 16 Byte Daten, wird also eigens genullt. */
+    { const uint8_t null4[4] = {0}; wr(pid, BLINKER_SPERRE, null4, 4); }
     zaehler_nullen(pid);
     if (wr_checked(pid, BLINKER_DATEN, daten, sizeof(daten), "Daten") != 0) {
         snprintf(msg, mlen, "Daten liessen sich nicht schreiben"); return -1;

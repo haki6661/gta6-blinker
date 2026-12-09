@@ -168,6 +168,22 @@ Nachlauf ginge der Blinker genau dort aus, während man noch einlenkt. Darum ble
 Wegfallen der Anweisung noch rund zwei Sekunden an (1000 Takte, `0x9369348`). Kommt in dieser
 Zeit die nächste Anweisung, bleibt er einfach an bzw. wechselt die Seite.
 
+## Absicherung gegen gleichzeitiges Betreten
+
+Am 09.12.2026 wurde gemessen, dass die Einhängestelle von **drei Strängen** gerufen wird
+(Stapel-Kennungen `7ee9`, `7eea`, `7eeb` mit 89.893, 477.529 und 6 Durchläufen in knapp sieben
+Minuten, zusammen rund 1.400 Takte je Sekunde). Laufen zwei Stränge zugleich durch den Block,
+sehen beide denselben Wechsel und **beide rufen das Native**.
+
+Deshalb nimmt der Block am Anfang eine Sperre — `lock cmpxchg` auf `0x9369360` — und gibt sie am
+einzigen Ausgang wieder ab. Wer sie nicht bekommt, tut diesen Durchlauf nichts; der nächste Takt
+kommt in Millisekunden. Das `ncall` des Handy-Payloads macht an derselben Stelle dasselbe.
+
+Zwei Nebenwirkungen, die man kennen muss: der Takt-Zähler wird bei übersprungenen Durchläufen
+nicht erhöht, fällt unter Last also etwas zu niedrig aus. Und stürbe ein Strang mitten im Block,
+bliebe die Sperre auf 1 stehen und der Mod wäre still, bis er neu eingehängt wird — lautlos, aber
+unwahrscheinlich, weil sie nur Mikrosekunden gehalten wird.
+
 ## Der Leser: sieht nach, ohne etwas anzufassen
 
 `gta6-blinker-leser.elf` ist ein zweites Payload, das **nichts schreiben kann** — es bindet nur
