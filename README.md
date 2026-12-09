@@ -37,6 +37,11 @@ turn **Indicator follows the navigation** on in the patch list and restart the g
 ps-patch-system the folder is `/data/user/patches/xml_prospero/`. Turn the patch on and start
 the game.
 
+The patch declares `AppVer="01.002.001"`, which a patch loader matches against the game's own
+`contentVersion` from `sce_sys/param.json`. That was checked against a real installation and it
+matches; if your copy reports a different version, the loader will skip the patch, and the
+addresses would be wrong for it anyway.
+
 The threshold is fixed at 110 m in the patch and the run-on at one second; a patch cannot read a
 settings file. There is no log either. If you want to change the values, build it yourself with
 `tools/mkxml.sh` — the two numbers are at the top of that script.
@@ -100,19 +105,33 @@ on the console permanently, and a save game cannot be broken by the mod.
   **ViceTuner** (and its frame generation), **LPZ Framegen**, **vice-mod-menu-ps5**, **rawaim**
   and **GTA VI TR**. Every VI-Patch patch has the same limitation with those.
 
-  In addition, the script tick `0x707C1FB` is also used by LeonidaLoader and by the `ncall` of
-  gta6-phone. Only one mod can have those five bytes.
+  **It does work together with [GTA6-Remote-Engine-Start](https://github.com/Diner0l/GTA6-Remote-Engine-Start).**
+  That was checked, not assumed: its released patch was disassembled and every address it touches
+  compared against ours. It hooks `0x707C21D` (the `vmovups` further down the same function), its
+  code sits at `0x936B3C0` and `0x936B9A0`, and its state is one struct at `0xEBC5E40`. Hook,
+  code and state are each disjoint from ours.
+
+  That mod is also the proof that our state lies in memory the game lets us write at runtime: it
+  keeps its own state 0x920 bytes above ours, in the same region, and it is released and working.
+
+  The five bytes at `0x707C1FB` can only belong to one mod, and the `ncall` of gta6-phone wants
+  the same ones. LeonidaLoader and VI-Patch's loader are said to use this tick as well; that is
+  **not verified here**, so treat it as likely rather than certain.
 
   Until 09.12.2026 this mod sat at `0x8F6A000` with its state at `0x8F69340` — bytes that belong
   to First person, Own block loader, No clothing, rawaim and CheatRunner. It ran anyway, which
   only means those mods did not actually use their spot. There was no relying on it.
-- **If your game shows distances in feet and miles, the threshold may be wrong.** The mod
-  compares the navigation's distance field against 110. Whether that field holds metres
-  regardless of the setting, or the number the game displays, is **not tested** — nobody has run
-  this with imperial units. If it turns out to be the displayed value, the mod would blink far
-  too late, about 34 m before the turn instead of 110. With the payload you can work around it
-  by putting `360` in the settings file; the XML patch would need rebuilding. See
-  [open points](#what-is-still-missing).
+- **If your game shows distances in feet and miles, the threshold is probably still right —
+  but nobody has tested it.** The mod compares the navigation's distance field against 110.
+  Everything points to that field holding metres whatever the game displays: in this engine the
+  measurement system is a display setting that the HUD reads when it formats text, while the
+  values themselves stay metric — `GET_ENTITY_SPEED` returns m/s and `GET_DISTANCE_BETWEEN_COORDS`
+  returns metres no matter how the game is set, and the one documented native that gives the
+  distance to the next junction, `GENERATE_DIRECTIONS_TO_COORD`, is metric too. Nothing of this
+  is documented for GTA 6 itself, and no one has run this mod with imperial units set. If the
+  field did turn out to be the displayed number, the mod would blink about 34 m before the turn
+  instead of 110. The payload can be corrected by putting `360` in the settings file; the XML
+  patch would have to be rebuilt. See [open points](#what-is-still-missing).
 - **Single player only.** Such an intervention has no business in GTA Online.
 - **No guarantee.** Writing code into a running game can crash it. With
   this mod it holds, but the responsibility is yours.
@@ -247,11 +266,14 @@ at `0x9369348`.
 
 **The hook site runs about 500 times per second**, not once per frame — measured with the
 tick counter. In the normal case the block returns after about twenty instructions, which does
-not matter; for the run-on it means, however, that 1000 ticks are about two seconds.
+not matter. The run-on no longer counts those passes but reads the game's own millisecond
+counter, so a second is a second however busy the game is.
 
-VI-Patch, LeonidaLoader and the `ncall` of the phone payload use the same spot too
-— the mod chains itself behind an already present known target there and leaves foreign code
-untouched. **VI-Patch or LeonidaLoader and this mod do not belong together in one session.**
+The `ncall` of the phone payload wants the same five bytes, and LeonidaLoader and
+VI-Patch's loader are said to use this tick as well — the mod chains itself behind whichever
+known target it finds there and leaves foreign code untouched, but **only one mod can own these
+five bytes.** Remote Engine Start takes a different instruction in the same function and is
+therefore no problem; see [what you should know first](#what-you-should-know-first).
 
 The code is written first and the target of the call last — and **only the four bytes
 of the rel32 behind the `E8`**, not all five. These four bytes lie at `0x707C1FC`, i.e. at
@@ -397,11 +419,16 @@ actually build in is under **MIT**:
 
 ## What is still missing
 
-**Imperial units are untested.** The threshold is compared against the navigation's distance
-field at `0xB30AD28`. If that field is the displayed value rather than metres, everything shifts
-by a factor of 3.28 for players who set feet and miles. The test is cheap: switch the game's
+**Imperial units are untested**, though the engine's documented habit says the field at
+`0xB30AD28` holds metres whatever the game displays. The test is cheap: switch the game's
 measurement setting, drive to a turn and read the field with `gta6-blinker-leser.elf` — if the
-number jumps by about 3.28, it is the displayed value, and the mod has to scale it.
+number jumps by about 3.28, it is the displayed value after all, and the threshold has to scale.
+
+There is a way to make the question go away. Instead of a fixed 110, the block could remember
+the distance at which an instruction first appears and blink at a fixed fraction of it. Since
+the navigation announces at 130–145, four fifths of that is almost exactly today's behaviour,
+and it would be correct in any unit. It costs eight more bytes of state and about twenty of
+code, which fit.
 
 **Nothing of the current state has run on a console.** The move to the new memory ranges, the XML
 patch and the one-second run-on are all built and checked at build time only.
