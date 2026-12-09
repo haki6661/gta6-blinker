@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Dieser Block haengt an keinem SDK-Header und steht darum unter MIT:
+ * nach Belieben in eigene Trainer und Mod-Menues einbauen. Eine Erwaehnung waere nett.
+ */
 /* Messfassung fuer gta6-blinker - ruft NICHTS.
  *
  * Nach dem Absturz vom 09.12.2026 steht die Frage im Raum, ob die Einhaengestelle

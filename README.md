@@ -307,6 +307,32 @@ Zurück zum Blinker: die Datei `messen` löschen.
 Welche Fassung ausgehängt wird, entscheidet **der Speicher**, nicht die Schalterdatei: das
 Payload vergleicht, was an der Codestelle steht, und richtet sich danach.
 
+## Weiterverwenden — gerne
+
+**Baut das ein, wo ihr wollt.** In euren eigenen Trainer, in ein Mod-Menü, in eine grössere
+Mod-Sammlung, umgeschrieben oder in Stücken. Die Adressen, der Weg zum Fahrzeug, die
+Argumentfolge des Natives und die Art, den Aufruf atomar umzubiegen, stehen hier ausdrücklich
+zum Nachmachen — das Herausfinden war die Arbeit, nicht das Abschreiben.
+
+**Eine Erwähnung wäre nett.** Keine Pflicht, kein Formular, eine Zeile im Readme oder in den
+Credits reicht. Ein Hinweis zurück auf dieses Projekt hilft dem Nächsten, der dieselbe Stelle
+im Spiel sucht.
+
+Damit das auch rechtlich gilt und nicht nur freundlich gemeint ist, liegt der Teil, den man
+tatsächlich einbaut, unter **MIT**:
+
+| Teil | Lizenz | Was das bedeutet |
+|---|---|---|
+| [`payload/asm/blinker.S`](payload/asm/blinker.S), [`payload/asm/messer.S`](payload/asm/messer.S) | **MIT** | Der eigentliche Mod. Hängt an keinem fremden Header. Nimm ihn in einen geschlossenen Trainer, in ein Mod-Menü, in was du willst |
+| Die Erkenntnisse: Adressen, Feldbedeutungen, Argumentfolge, das atomare Umbiegen | **frei** | Fakten lassen sich nicht lizenzieren. Benutze sie, ohne hier irgendetwas beachten zu müssen |
+| `payload/main.c`, `payload/leser.c`, `payload/gemein.h` | **GPL-3.0-or-later** | Das Lade-Payload. Es bindet `<ps5/kernel.h>` aus dem ps5-payload-dev-SDK ein, und das steht selbst unter GPL-3 — anders geht es nicht. Wer diesen Teil kopiert, erbt die GPL. Wer nur den Block oder das Wissen nimmt, nicht |
+
 ## Lizenz
 
-GPL-3.0-or-later.
+Zweigeteilt, aus einem technischen Grund:
+
+- **MIT** für `payload/asm/blinker.S` und `payload/asm/messer.S` — siehe [LICENSE.MIT](LICENSE.MIT).
+- **GPL-3.0-or-later** für das übrige Payload — siehe [LICENSE](LICENSE). Es bindet
+  `<ps5/kernel.h>` aus dem [ps5-payload-dev-SDK](https://github.com/ps5-payload-dev/sdk) ein,
+  das unter GPL-3 steht und keine Linking-Ausnahme gibt. Diese Lizenz ist also nicht gewählt,
+  sondern geerbt.

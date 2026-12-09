@@ -1,0 +1,21 @@
+MIT-Lizenz — gilt für payload/asm/blinker.S und payload/asm/messer.S
+
+Copyright (c) 2026 Henk (haki6661)
+
+Hiermit wird unentgeltlich jeder Person, die eine Kopie dieser Software und der
+zugehörigen Dokumentation erhält, die Erlaubnis erteilt, sie ohne Einschränkung zu
+nutzen, zu kopieren, zu ändern, zusammenzuführen, zu veröffentlichen, zu verbreiten,
+unterzulizenzieren und/oder zu verkaufen, unter den folgenden Bedingungen:
+
+Der obige Urheberrechtshinweis und dieser Erlaubnishinweis sind in alle Kopien oder
+wesentlichen Teile der Software einzuschliessen.
+
+DIE SOFTWARE WIRD OHNE JEDE GEWÄHRLEISTUNG BEREITGESTELLT. IN KEINEM FALL HAFTEN DIE
+URHEBER FÜR ANSPRÜCHE ODER SCHÄDEN, DIE AUS DER SOFTWARE ODER IHRER VERWENDUNG
+ENTSTEHEN.
+
+---
+
+Hinweis: Der Rest des Projekts (payload/main.c, payload/leser.c, payload/gemein.h)
+bindet <ps5/kernel.h> aus dem ps5-payload-dev-SDK ein, das selbst unter
+GPL-3.0-or-later steht. Dieser Teil ist darum ebenfalls GPL-3.0-or-later; siehe LICENSE.

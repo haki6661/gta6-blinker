@@ -1,3 +1,7 @@
+/* SPDX-License-Identifier: MIT
+ * Dieser Block haengt an keinem SDK-Header und steht darum unter MIT:
+ * nach Belieben in eigene Trainer und Mod-Menues einbauen. Eine Erwaehnung waere nett.
+ */
 /* Blinker nach dem Navi fuer GTA 6 01.002.001.
  *
  * Laeuft als eigener Block im Spiel. Eingehaengt wird im Skript-Takt: die Spielfunktion
