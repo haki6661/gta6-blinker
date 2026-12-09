@@ -28,12 +28,30 @@
 #include <unistd.h>
 #include <ps5/kernel.h>
 #include "blinker.h"
+#include "messer.h"
+
+/* Beide Bloecke liegen an derselben Stelle - es ist immer nur einer eingebaut. */
+_Static_assert(MESSER_ADDR == BLINKER_ADDR, "Messblock und Blinker-Block brauchen dieselbe Adresse");
+_Static_assert(sizeof(MESSER_CODE) <= sizeof(BLINKER_CODE), "Messblock darf nicht der groessere sein");
+
+/* Laenge der Strangtabelle der Messfassung: acht Plaetze zu je 16 Byte (Kennung, Anzahl).
+ * Beim Blinker liegt an derselben Adresse nur der Takt-Zaehler, die restlichen Byte sind frei. */
+#define MESSER_TAB_LEN 128
+
+/* Messfassung (asm/messer.S): ruft nichts, zaehlt nur, von wie vielen Straengen die
+ * Einhaengestelle gerufen wird. Angeschaltet durch die Datei MESS_FILE. Hintergrund ist der
+ * Absturz vom 09.12.2026 - der Blinker-Block hat keine Absicherung gegen gleichzeitiges
+ * Betreten, und ob er eine braucht, haengt genau an dieser Zahl. */
+static int g_messen = 0;
+static const uint8_t *g_code = BLINKER_CODE;
+static size_t g_code_len = sizeof(BLINKER_CODE);
 
 #define TITLE_ID "PPSA38500"
 #define COMM     "eboot.bin"
 #define OUT_DIR  "/data/gta6-blinker"
 #define OUT_LOG  OUT_DIR "/blinker.log"
 #define METER_FILE OUT_DIR "/meter"
+#define MESS_FILE OUT_DIR "/messen"      /* vorhanden -> Messfassung statt Blinker */
 #define SCHWELLE_STD 110.0f
 /* Nachlauf in Takten des Skript-Takts: so lange bleibt der Blinker nach der Anweisung noch an.
  * Die Entfernung faellt schon an der Kreuzung auf 0, ohne Nachlauf ginge er dort aus statt
@@ -173,10 +191,59 @@ static int site_read(pid_t pid, uint8_t site[5], uint64_t *ziel)
     return 0;
 }
 
+/* Sagt, welcher Block an der Codestelle steht: 1 Messfassung, 0 Blinker, -1 unklar.
+ * Damit richtet sich das Aushaengen nach dem Spiel und nicht nach der Schalterdatei - sonst
+ * koennte die Messfassung geraeumt werden, als waere sie der Blinker, oder umgekehrt. */
+static int welcher_block(pid_t pid)
+{
+    uint8_t blk[sizeof(BLINKER_CODE)];
+    if (rd(pid, BLINKER_ADDR, blk, sizeof(blk)) != 0) return -1;
+    if (memcmp(blk, BLINKER_CODE, sizeof(blk)) == 0) return 0;
+    int rest_leer = 1;
+    for (size_t i = sizeof(MESSER_CODE); i < sizeof(blk); ++i) if (blk[i]) rest_leer = 0;
+    if (rest_leer && memcmp(blk, MESSER_CODE, sizeof(MESSER_CODE)) == 0) return 1;
+    return -1;
+}
+
+/* Nullt den Takt-Zaehler des Blinkers bzw. die ganze Strangtabelle der Messfassung. */
+static void zaehler_nullen(pid_t pid)
+{
+    static const uint8_t leer[MESSER_TAB_LEN] = {0};
+    wr(pid, BLINKER_TAKT, leer, g_messen ? MESSER_TAB_LEN : 4);
+}
+
+/* Liest die Zaehler der Messfassung und schreibt sie ins Protokoll. So kommt man an das
+ * Ergebnis, ohne im Spielspeicher lesen zu muessen: einmal laden, fahren, wieder laden. */
+static void mess_bericht(pid_t pid)
+{
+    uint32_t m[4] = {0};
+    uint64_t tab[MESSER_TAB_LEN / 8] = {0};
+    if (rd(pid, MESSER_MESS, m, sizeof(m)) != 0 || rd(pid, MESSER_TAB, tab, sizeof(tab)) != 0) {
+        out("Messwerte nicht lesbar");
+        return;
+    }
+    int straenge = 0;
+    unsigned long long summe = 0;
+    for (int i = 0; i < 8; ++i) {
+        if (!tab[i * 2]) continue;
+        ++straenge;
+        summe += (unsigned long long)tab[i * 2 + 1];
+        out("  Strang %d: Stapel %llx, %llu Durchlaeufe", straenge,
+            (unsigned long long)tab[i * 2], (unsigned long long)tab[i * 2 + 1]);
+    }
+    out("Messung: %d Strang/Straenge, %u Takte, %u mal Sperre belegt, %u mal Tabelle voll",
+        straenge, m[1], m[2], m[3]);
+    if (summe != (unsigned long long)m[1])
+        out("Summe der Strang-Zaehler %llu weicht von %u ab - das Zaehlen je Strang ist nicht atomar",
+            summe, m[1]);
+    notify("Messblock: %d Strang/Straenge, %u Takte, %u Kollisionen", straenge, m[1], m[2]);
+}
+
 /* Prueft alles lesend, schreibt dann erst den Code und zuletzt den Aufruf. */
 static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
 {
     uint8_t site[5], cave[0x20], code[MY_CAVE_LEN] = {0}, blk[sizeof(BLINKER_CODE)];
+    const size_t clen = g_code_len;     /* Laenge des Blocks, der eingebaut werden soll */
     uint64_t ziel = 0;
     const int sr = site_read(pid, site, &ziel);
     if (sr == -1) { snprintf(msg, mlen, "Aufrufstelle nicht lesbar"); return -1; }
@@ -189,11 +256,13 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
     }
     if (ziel != MY_CAVE) cave_build(code, ziel);
 
-    /* Der Blinker-Block: leer oder genau unser Code, sonst Finger weg. */
-    int bleer = 1;
+    /* Die Codestelle: leer oder genau der Block, den wir einbauen wollen - sonst Finger weg.
+     * Auch hinter dem Block muss alles auf 0 stehen, sonst liegt dort ein laengerer Vorgaenger. */
+    int bleer = 1, unser_blk = memcmp(blk, g_code, clen) == 0;
     for (size_t i = 0; i < sizeof(blk); ++i) if (blk[i]) bleer = 0;
-    if (!bleer && memcmp(blk, BLINKER_CODE, sizeof(blk)) != 0) {
-        snprintf(msg, mlen, "Blinker-Stelle ist belegt und nicht unser Code"); return -1;
+    for (size_t i = clen; i < sizeof(blk); ++i) if (blk[i]) unser_blk = 0;
+    if (!bleer && !unser_blk) {
+        snprintf(msg, mlen, "Codestelle ist belegt und nicht unser Code"); return -1;
     }
 
     /* Der Ketten-Cave: leer, oder unser Code (dann bleibt das bisherige Kettenziel stehen). */
@@ -207,17 +276,24 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
 
     /* Erst die Daten, dann der Code: so laeuft der Block nie mit unklaren Werten an. */
     uint8_t daten[16] = {0};
-    const uint32_t nachlauf = NACHLAUF_STD;
-    memcpy(daten, &schwelle, 4);
-    memcpy(daten + 8, &nachlauf, 4);
-    { const uint8_t null4[4] = {0}; wr(pid, BLINKER_TAKT, null4, 4); }
+    if (!g_messen) {
+        const uint32_t nachlauf = NACHLAUF_STD;
+        memcpy(daten, &schwelle, 4);
+        memcpy(daten + 8, &nachlauf, 4);
+    }
+    zaehler_nullen(pid);
     if (wr_checked(pid, BLINKER_DATEN, daten, sizeof(daten), "Daten") != 0) {
-        snprintf(msg, mlen, "Schwelle liess sich nicht schreiben"); return -1;
+        snprintf(msg, mlen, "Daten liessen sich nicht schreiben"); return -1;
     }
-    if (bleer && wr_checked(pid, BLINKER_ADDR, BLINKER_CODE, sizeof(BLINKER_CODE), "Blinker-Code") != 0) {
-        snprintf(msg, mlen, "Blinker-Code liess sich nicht schreiben"); return -1;
+    if (bleer && wr_checked(pid, BLINKER_ADDR, g_code, clen,
+                            g_messen ? "Messblock" : "Blinker-Code") != 0) {
+        snprintf(msg, mlen, "Code liess sich nicht schreiben"); return -1;
     }
-    if (ziel == MY_CAVE) { snprintf(msg, mlen, "stand schon im Spiel, Schwelle neu gesetzt"); return 0; }
+    if (ziel == MY_CAVE) {
+        snprintf(msg, mlen, g_messen ? "stand schon im Spiel, Zaehler genullt"
+                                     : "stand schon im Spiel, Schwelle neu gesetzt");
+        return 0;
+    }
     if (wr_checked(pid, MY_CAVE, code, MY_CAVE_LEN, "Ketten-Cave") != 0) {
         snprintf(msg, mlen, "Ketten-Cave liess sich nicht schreiben - Aufruf unveraendert"); return -1;
     }
@@ -230,7 +306,8 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
     if (rc != 0) wr_checked(pid, HOOK_SITE, site, 5, "Aufruf zurueck");
     if (angehalten) kill(pid, SIGCONT);
     if (rc != 0) { snprintf(msg, mlen, "Aufruf liess sich nicht schreiben - wiederhergestellt"); return -1; }
-    snprintf(msg, mlen, "eingehaengt, kettet vor %s",
+    snprintf(msg, mlen, "%s eingehaengt, kettet vor %s",
+             g_messen ? "Messblock" : "Blinker",
              ziel == LOCKFN ? "der Sperrfunktion" : "ncall von gta6-phone");
     return 0;
 }
@@ -248,12 +325,15 @@ static int aushaengen(pid_t pid, char *msg, size_t mlen)
      * darueber, der Block nimmt also den Zweig "aus" und ruft das Native fuer beide Seiten.
      * Eine Schwelle von 0 wuerde ihn stattdessen stilllegen und den Blinker anlassen.
      * Der Nachlauf muss vorher weg, sonst wartet der Block damit bis zu zwei Sekunden. */
-    {
+    if (!g_messen) {
         const float winzig = 1e-6f; uint8_t w[4];
         memcpy(w, &winzig, 4);
         wr(pid, BLINKER_DATEN + 8, null, 8);
         wr(pid, BLINKER_DATEN, w, 4);
         usleep(200000);                 /* rund ein Dutzend Takte */
+        wr(pid, BLINKER_DATEN, null, 8);
+        wr(pid, BLINKER_DATEN + 8, null, 8);
+    } else {
         wr(pid, BLINKER_DATEN, null, 8);
         wr(pid, BLINKER_DATEN + 8, null, 8);
     }
@@ -280,7 +360,7 @@ static int aushaengen(pid_t pid, char *msg, size_t mlen)
             wr(pid, BLINKER_ADDR + o, leer, n);
         }
         wr(pid, MY_CAVE, leer, MY_CAVE_LEN);
-        wr(pid, BLINKER_TAKT, leer, 4);
+        wr(pid, BLINKER_TAKT, leer, MESSER_TAB_LEN);   /* Takt-Zaehler bzw. Strangtabelle */
         out("Code geraeumt: Block, Ketten-Cave und Takt-Zaehler stehen wieder auf 0");
     }
     snprintf(msg, mlen, rc == 0 ? "ausgehaengt, Aufruf zeigt wieder auf %llx"
@@ -306,6 +386,12 @@ int main(void)
     mkdir(OUT_DIR, 0777);
     g_log = fopen(OUT_LOG, "a");
     out("--- gta6-blinker gestartet ---");
+    if (access(MESS_FILE, F_OK) == 0) {
+        g_messen = 1;
+        g_code = MESSER_CODE;
+        g_code_len = sizeof(MESSER_CODE);
+        out("Messfassung: der Block ruft nichts, er zaehlt nur die Straenge");
+    }
 
     pid_t pid = 0; long start = 0;
     for (int i = 0; i < 120 && !pid; ++i) {     /* bis zu 10 Minuten auf GTA 6 warten */
@@ -337,10 +423,26 @@ int main(void)
     if (sr != 0) { notify("Blinker: Aufrufstelle nicht lesbar"); return 1; }
 
     const float schwelle = schwelle_lesen();
+
+    /* Steht schon etwas von uns im Spiel, entscheidet der Speicher, was es ist. */
+    if (ziel == MY_CAVE) {
+        const int drin = welcher_block(pid);
+        if (drin < 0) {
+            out("An der Codestelle steht weder der Blinker noch die Messfassung - "
+                "es wird nur der Aufruf zurueckgebogen, nichts geraeumt");
+        } else if (drin != g_messen) {
+            out("Im Spiel steht %s - danach richtet sich dieser Lauf",
+                drin ? "die Messfassung" : "der Blinker");
+            g_messen = drin;
+            g_code = drin ? MESSER_CODE : BLINKER_CODE;
+            g_code_len = drin ? sizeof(MESSER_CODE) : sizeof(BLINKER_CODE);
+        }
+        if (g_messen) mess_bericht(pid);
+    }
     if (ziel == MY_CAVE && schwelle > 0.0f) {
         const int rc = aushaengen(pid, msg, sizeof(msg));
         out("aus: %s", msg);
-        notify(rc == 0 ? "Blinker aus" : "Blinker: %s", msg);
+        notify(rc == 0 ? (g_messen ? "Messblock aus" : "Blinker aus") : "Blinker: %s", msg);
         return rc == 0 ? 0 : 1;
     }
     if (schwelle <= 0.0f) {
@@ -356,7 +458,8 @@ int main(void)
         rd(pid, NAVI_ID, &kennung, 4);
         rd(pid, NAVI_DIST, &dist, 4);
         out("Navi gerade: Kennung %d, Entfernung %.2f m", (int)kennung, (double)dist);
-        notify("Blinker an, ab %.0f m", (double)schwelle);
+        if (g_messen) notify("Messblock an - ruft nichts, zaehlt nur die Straenge");
+        else notify("Blinker an, ab %.0f m", (double)schwelle);
     } else {
         notify("Blinker: %s", msg);
     }

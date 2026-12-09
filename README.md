@@ -162,6 +162,46 @@ Nachlauf ginge der Blinker genau dort aus, während man noch einlenkt. Darum ble
 Wegfallen der Anweisung noch rund zwei Sekunden an (1000 Takte, `0x9369348`). Kommt in dieser
 Zeit die nächste Anweisung, bleibt er einfach an bzw. wechselt die Seite.
 
+## Messfassung: ruft nichts, zählt nur
+
+Am 09.12.2026 ist GTA 6 ein bis zwei Minuten nach dem Einspielen abgestürzt. Belegt ist die
+Ursache nicht — es gab keinen Absturzbericht —, aber beim Nachsehen kam ein echter Fehler
+heraus: **der Blinker-Block hat keine Absicherung gegen gleichzeitiges Betreten.** `ncall`,
+das an derselben Stelle hängt, hat mit Absicht eine (`lock cmpxchg`). Und die Stelle läuft
+rund 500 Mal je Sekunde, also etwa 17 Mal je Bild — das kann ein Strang sein, der oft läuft,
+oder mehrere, die sich überschneiden. Laufen zwei zugleich durch den Block, sehen beide
+denselben Wechsel und **beide rufen das Native**.
+
+Davon hängt ab, ob eine Absicherung reicht oder ob der Aufruf an dieser Stelle grundsätzlich
+zu riskant ist. Deshalb gibt es `payload/asm/messer.S`, 107 Byte, die **keine einzige
+Spielfunktion und kein Feld des Spiels** anfassen. Sie zählen nur:
+
+| Adresse | Inhalt |
+|---|---|
+| `0x9369340` | Sperre (nur zum Zählen), Takte insgesamt, wie oft die Sperre belegt war, wie oft die Tabelle voll war — je 4 Byte |
+| `0x9369380` | acht Plätze zu 16 Byte: Kennung des Strangs, Anzahl der Durchläufe |
+
+Die Kennung eines Strangs sind die oberen Bits von `rsp` (ohne die untersten 20, also in
+Schritten von 1 MiB) — jeder Strang hat seinen eigenen Stapel. **Beim Ablesen beachten:**
+liegt ein Stapel knapp an einer MiB-Grenze, kann ein einziger Strang zwei Plätze belegen,
+deren Kennungen sich um genau 1 unterscheiden. Mehrere Plätze sind also erst dann mehrere
+Stränge, wenn die Kennungen weit auseinanderliegen.
+
+Anschalten, auf der Konsole:
+
+```sh
+mkdir -p /data/gta6-blinker && touch /data/gta6-blinker/messen
+```
+
+Danach das Payload laden — es baut dann die Messfassung ein statt des Blinkers und meldet
+„Messblock an". Eine Weile fahren, dann **noch einmal laden**: das Payload schreibt die
+Zähler ins Protokoll `/data/gta6-blinker/blinker.log`, meldet sie kurz auf dem Bildschirm und
+hängt die Messfassung wieder aus. Man braucht dafür also nichts, was im Spielspeicher liest.
+Zurück zum Blinker: die Datei `messen` löschen.
+
+Welche Fassung ausgehängt wird, entscheidet **der Speicher**, nicht die Schalterdatei: das
+Payload vergleicht, was an der Codestelle steht, und richtet sich danach.
+
 ## Lizenz
 
 GPL-3.0-or-later.
