@@ -92,21 +92,21 @@ on the console permanently, and a save game cannot be broken by the mod.
 
 ### What you should know first
 
-- **One car did not blink, and nobody knows why yet.** On 09.12.2026 a car taken from the street
-  stayed dark although the block ran, decided and called the game function. A car of the
-  character blinked at once, and so did **another** car from the street the next day - so it is
-  not "street cars", it was something about that one car. The game function returns in silence
-  when one of its own checks fails. If a car does not blink for you: stay in it, run
-  `gta6-blinker-leuchten.elf` (read only) and send `/data/gta6-blinker/leuchten.log` in an
-  issue - it prints what the game function would have found.
+- **Up to v1.2.1 some cars stayed dark. v1.2.2 lifts the game's block first.** The game keeps a
+  mask of blocked lights for every car, and its light switch drops an ordinary request for a
+  blocked light in silence - which is what the indicator function makes. Seen on 10.12.2026 in
+  a car where the indicator stalk had been used by hand: both indicators off and blocked, and
+  nine calls of the mod in three minutes went nowhere. The block now clears those two bits
+  right before it calls, and the same car blinked. That it is the stalk that sets the block is
+  the likely reading, not a measured one.
 
-- **Where it lives, and what it cannot live with.** The mod needs 537 bytes of code and
+- **Where it lives, and what it cannot live with.** The mod needs 541 bytes of code and
   28 bytes of state. Both sit in ranges picked from the modding scene's shared memory map,
   `src/caves.map` in [VI-Patch](https://github.com/ZiZc3/VI-Patch):
 
   | Ours (RVA) | What for | Who else claims it |
   |---|---|---|
-  | `0x8F6A940`–`0x8F6AB60` | the block, 537 bytes | nothing in the map today, but [#178](https://github.com/ZiZc3/VI-Patch/issues/178) proposes the gyro's `.text2` for `0x8F6A940`–`0x8F6AB0A` — almost exactly these bytes |
+  | `0x8F6A940`–`0x8F6AB60` | the block, 541 bytes | nothing in the map today, but [#178](https://github.com/ZiZc3/VI-Patch/issues/178) proposes the gyro's `.text2` for `0x8F6A940`–`0x8F6AB0A` — almost exactly these bytes |
   | `0x8F6AFE0`–`0x8F6B000` | the chain cave, 10 bytes | nothing — the gap between "Custom radio" and "Freecam" |
   | `0xE7C5520`–`0xE7C5540` | 32 bytes of state, 28 used | nothing |
 
@@ -155,7 +155,7 @@ on the console permanently, and a save game cannot be broken by the mod.
 |---|---|
 | No notification on the console | The `elfldr` is not running or listens on a different port |
 | Notification "GTA 6 is not running" | The game was not open. The payload waits up to ten minutes for it |
-| Notification appears, but it never blinks | One car has done this for a reason not yet known (see above): try another car, and run `gta6-blinker-leuchten.elf` in the dark one. Or v1.2, whose fraction never triggered: take v1.2.1. Or the wrong game version: check that it is **01.002.001** |
+| Notification appears, but it never blinks | Up to v1.2.1: the game had blocked the indicators of that car (see above), take v1.2.2. If it still happens, stay in the car, run `gta6-blinker-leuchten.elf` and send `/data/gta6-blinker/leuchten.log` in an issue. Or v1.2, whose fraction never triggered: take v1.2.1. Or the wrong game version: check that it is **01.002.001** |
 | "code could not be written" | That is v1.2's payload, which could not install at all. Take v1.2.1 |
 | "page ... could not be made executable" | Seen once, cause unknown. Nothing was written; load the payload again |
 | It blinks once and then no more | Another mod has laid itself over the same spot |
@@ -254,6 +254,25 @@ the target state changes, not continuously.
 > `+0xA38` at `+0x8E`. They can be written, the values even stay — but on screen
 > **no lamp** lights up. These fields are only display at the end of the chain, not the switch.
 
+**Before the call the block lifts the game's block on the two indicators.** The function above
+does little itself: it resolves the handle, fetches the car's light object with `0x1217640`
+(a table lookup on the number at `+0x9C` of the car) and hands over to the switch all vehicle
+lights go through, `0x68BF90`. That switch keeps two masks in the light object, the state at
+`+0x20` and the blocked lights at `+0x28`, and an ordinary request for a blocked light returns
+without doing anything. Only a caller that passes its override flag (`r8`) gets through, and
+sets or clears the block itself (`r9`). The indicator function passes neither. So the mod
+calls `0x1217640` itself and clears bits 14 (right) and 15 (left) of `+0x28` with one
+`lock and`, then calls the function as before.
+
+```
+light object +0x20   u64 state: one bit per light, 14 right indicator, 15 left, 16 hazard
+             +0x28   u64 blocked lights: ordinary requests for these are dropped
+             +0x6C   u32 count, +0x70 list of this car's lights, 0x28 bytes each
+             +0x14   u32 count, +0x18 queue of requests waiting for a light, 0x78 bytes each
+```
+
+`gta6-blinker-leuchten.elf` reads all of this for the car you sit in and writes nothing.
+
 ### Hooking in
 
 Hooking happens in the **script tick**: the game function "player character" (`0x707C1D0`) calls
@@ -263,7 +282,7 @@ a 10-byte chain cave: first the indicator block, then on to the previous target.
 
 | Address | Contents |
 |---|---|
-| `0x936A940` | Indicator block, 537 bytes (533 in the XML build) |
+| `0x936A940` | Indicator block, 541 bytes (537 in the XML build) |
 | `0x936AFE0` | Chain cave, 10 bytes |
 | `0xEBC5520` | Data, 20 bytes: fraction (0 = off), state (0 off, 1 left, 2 right), run-on in ms, deadline, announcement distance |
 | `0xEBC5534` | Lock, 4 bytes |
@@ -456,11 +475,12 @@ actually build in is under **MIT**:
 
 ## What is still missing
 
-**The one car that stayed dark.** See above. The game function resolves the handle, checks the
-type, fetches the car's light object, and the switch then gives up if the light is blocked or
-queues the request if the car does not list that light. `gta6-blinker-leuchten.elf` follows
-that path by reading only; in two cars that blink (one of the character's, one from the street)
-everything was present and nothing blocked. The dark car was gone before it could be read.
+**Who sets the block, and the two light numbers.** The block on the indicators was seen to come
+back by itself within two seconds of being cleared, set by something the game calls source 3;
+the indicator stalk fits, nobody has measured it. The mod clears bits 14 and 15 of the mask, the
+numbers the game gave the two indicators on 08.12. and on 10.12.2026 - that they are the same
+after every start is an assumption. `gta6-blinker-leuchten.elf` prints them ("light numbers").
+Whether signalling by hand still behaves as before in a car the mod has unblocked is not checked.
 
 **The XML patch has not run on a console.** The payload has, on 09.12.2026: installed and
 removed at the current addresses, the fraction measured over ten turns (0.75 to 0.82 of the
@@ -468,7 +488,7 @@ announcement), and the indicator seen on screen coming on by itself and going of
 XML build is the same block with the two values fixed, but nobody has loaded it. The run-on
 ends; that it lasts exactly one second is not measured.
 
-**The block has 7 bytes left.** 537 of the 544 bytes between "Gyro aim" and "Dismemberment" in
+**The block has 3 bytes left.** 541 of the 544 bytes between "Gyro aim" and "Dismemberment" in
 the shared map are used. Anything bigger needs its own memory from `mmap`, the way VI-Patch
 does it for payload mods — which the XML path cannot have.
 
