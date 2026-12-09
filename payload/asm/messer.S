@@ -1,34 +1,34 @@
 /* SPDX-License-Identifier: MIT
- * Dieser Block haengt an keinem SDK-Header und steht darum unter MIT:
- * nach Belieben in eigene Trainer und Mod-Menues einbauen. Eine Erwaehnung waere nett.
+ * This block depends on no SDK header and is therefore under MIT:
+ * build it into your own trainers and mod menus as you like. A mention would be nice.
  */
-/* Messfassung fuer gta6-blinker - ruft NICHTS.
+/* Measuring build for gta6-blinker - calls NOTHING.
  *
- * Nach dem Absturz vom 09.12.2026 steht die Frage im Raum, ob die Einhaengestelle
- * (0x707C1FB, Aufruf der Sperrfunktion in "Figur des Spielers") von mehreren Straengen
- * zugleich gerufen wird. Gemessen wurde, dass sie rund 500 Mal je Sekunde laeuft, also
- * etwa 17 Mal je Bild - das kann ein Strang sein, der oft laeuft, oder mehrere.
+ * After the crash of 09.12.2026 the question is whether the hook site
+ * (0x707C1FB, call of the lock function in "player character") is called by several threads
+ * at once. It was measured to run about 500 times per second, so
+ * about 17 times per frame - that can be one thread that runs often, or several.
  *
- * Davon haengt ab, ob der Blinker-Block eine Absicherung braucht: laufen zwei Straenge
- * zugleich durch ihn, koennen beide denselben Wechsel sehen und beide das Native rufen.
- * ncall hat an derselben Stelle mit Absicht ein "lock cmpxchg".
+ * Whether the indicator block needs protection depends on it: if two threads
+ * run through it at once, both can see the same change and both call the native.
+ * ncall deliberately has a "lock cmpxchg" at the same spot.
  *
- * Dieser Block fasst ausschliesslich eigene Adressen an. Keine Spielfunktion, kein Feld
- * des Spiels, kein Schreiben ausserhalb von MESS und TAB. Er kann das Spiel nicht toeten,
- * ausser durch sein blosses Dasein an der Einhaengestelle.
+ * This block touches only its own addresses. No game function, no game field, no writing
+ * outside MESS and TAB. It cannot kill the game, except by its mere presence
+ * at the hook site.
  *
- * Woran man die Straenge auseinanderhaelt: jeder Strang hat seinen eigenen Stapel. Die
- * oberen Bits von rsp (ohne die untersten 20, also in Schritten von 1 MiB) sind damit eine
- * Kennung des Strangs. Acht Plaetze, je Platz die Kennung und wie oft er vorbeikam.
+ * How to tell the threads apart: each thread has its own stack. The upper bits of rsp
+ * (without the lowest 20, i.e. in steps of 1 MiB) are therefore an id of the thread.
+ * Eight slots, each with the id and how often it came by.
  *
  * MESS:
- *   +0x00 u32 Sperre (0 frei, 1 belegt) - nur zum Zaehlen, der Block haelt sie winzig kurz
- *   +0x04 u32 Takte insgesamt
- *   +0x08 u32 wie oft die Sperre schon belegt war
- *   +0x0C u32 wie oft die Tabelle voll war (mehr als acht Straenge)
- * TAB: acht Paare zu 16 Byte - Kennung des Strangs, Anzahl
+ *   +0x00 u32 lock (0 free, 1 taken) - only for counting, the block holds it for a tiny moment
+ *   +0x04 u32 ticks in total
+ *   +0x08 u32 how often the lock was already taken
+ *   +0x0C u32 how often the table was full (more than eight threads)
+ * TAB: eight pairs of 16 bytes - id of the thread, count
  *
- * Bauen: tools/asm.sh messer 0x936A000 MESS=0x9369340 TAB=0x9369380
+ * Build: tools/asm.sh messer 0x936A000 MESS=0x9369340 TAB=0x9369380
  */
 .intel_syntax noprefix
 .globl _start
@@ -38,9 +38,9 @@ _start:
     push rcx
     push rdx
 
-    inc  dword ptr ds:[MESS+4]       /* Takte insgesamt */
+    inc  dword ptr ds:[MESS+4]       /* ticks in total */
 
-    /* Strang eintragen: Kennung ist rsp ohne die untersten 20 Bit */
+    /* Register thread: the id is rsp without the lowest 20 bits */
     mov  rax, rsp
     shr  rax, 20
     mov  ecx, TAB
@@ -53,16 +53,16 @@ suche:
     add  rcx, 16
     dec  edx
     jnz  suche
-    inc  dword ptr ds:[MESS+12]      /* Tabelle voll */
+    inc  dword ptr ds:[MESS+12]      /* table full */
     jmp  sperre
 neuer_strang:
     mov  [rcx], rax
 gefunden:
     inc  qword ptr [rcx+8]
 
-    /* Sperre nehmen und gleich wieder abgeben. Dass hier etwas zusammentrifft, ist
-     * unwahrscheinlich, weil das Fenster winzig ist - die Strangtabelle ist die
-     * eigentliche Antwort. Der Zaehler kostet nichts und kann nur bestaetigen. */
+    /* Take the lock and release it again right away. That anything collides here is
+     * unlikely, because the window is tiny - the thread table is the
+     * real answer. The counter costs nothing and can only confirm. */
 sperre:
     xor  eax, eax
     mov  ecx, 1

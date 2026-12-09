@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Gemeinsames Geruest der Payloads dieses Projekts: Protokoll, Meldungen, GTA 6 finden,
- * Adressen im Spiel und **Lesen** aus dem Spielspeicher.
+ * Shared scaffolding of this project's payloads: log, notifications, finding GTA 6,
+ * addresses in the game and **reading** from game memory.
  *
- * Hier steht mit Absicht keine Schreibfunktion. Wer schreiben will, bringt sie selbst mit
- * (main.c). So ist leser.c schon dadurch harmlos, dass es nichts anderes einbindet - es
- * kann das Spiel nicht anfassen, auch nicht aus Versehen.
+ * There is deliberately no write function here. Whoever wants to write brings their own
+ * (main.c). That makes leser.c harmless simply by including nothing else - it
+ * cannot touch the game, not even by accident.
  *
- * Jedes Programm setzt vor dem Einbinden sein eigenes OUT_LOG und oeffnet g_log selbst.
+ * Each program sets its own OUT_LOG before including and opens g_log itself.
  */
 #ifndef GEMEIN_H
 #define GEMEIN_H
@@ -32,31 +32,31 @@
 #define COMM     "eboot.bin"
 #define OUT_DIR  "/data/gta6-blinker"
 
-/* Alle Adressen absolut. GTA 6 01.002.001 laedt fest nach 0x400000; das wird geprueft. */
+/* All addresses absolute. GTA 6 01.002.001 loads at a fixed 0x400000; that is checked. */
 #define IMG_BASE    0x00400000ULL
-/* Eingehaengt wird im Skript-Takt: die Spielfunktion "Figur des Spielers" (0x707C1D0) ruft
- * bei 0x707C1FB die Sperrfunktion, und Spielfunktionen lassen sich genau dort gefahrlos
- * rufen - dieselbe Stelle benutzt ncall in gta6-phone. */
-#define HOOK_SITE   (IMG_BASE + 0x6C7C1FBULL) /* call der Sperrfunktion, 5 Byte */
-#define LOCKFN      (IMG_BASE + 0x0001050ULL) /* die Sperrfunktion: das Ziel im Original */
-/* Umgebogen wird nur das rel32 hinter dem E8. Dass diese vier Byte an einer durch 4 teilbaren
- * Adresse liegen, ist der Grund, warum das Spiel dafuer nicht angehalten werden muss. */
-_Static_assert((HOOK_SITE + 1) % 4 == 0, "das rel32 der Aufrufstelle muss durch 4 teilbar liegen");
-#define NCALL_CAVE  (IMG_BASE + 0x8F69880ULL) /* Code von gta6-phone (ncall): dahinter ketten wir uns */
-#define MY_CAVE     (IMG_BASE + 0x8F69350ULL) /* unser Ketten-Cave, 10 Byte; frei bis 0x8F693FF */
+/* Hooking happens in the script tick: the game function "player character" (0x707C1D0) calls
+ * the lock function at 0x707C1FB, and game functions can be called safely exactly there -
+ * ncall in gta6-phone uses the same spot. */
+#define HOOK_SITE   (IMG_BASE + 0x6C7C1FBULL) /* call of the lock function, 5 bytes */
+#define LOCKFN      (IMG_BASE + 0x0001050ULL) /* the lock function: the target in the original */
+/* Only the rel32 behind the E8 is redirected. That these four bytes lie at an address
+ * divisible by 4 is the reason the game does not need to be stopped for it. */
+_Static_assert((HOOK_SITE + 1) % 4 == 0, "the rel32 of the call site must lie at an address divisible by 4");
+#define NCALL_CAVE  (IMG_BASE + 0x8F69880ULL) /* code of gta6-phone (ncall): we chain behind it */
+#define MY_CAVE     (IMG_BASE + 0x8F69350ULL) /* our chain cave, 10 bytes; free up to 0x8F693FF */
 #define MY_CAVE_LEN 0x0A
-/* Daten, Ketten-Cave, der Block des Mods und das ncall von gta6-phone liegen alle in **einer**
- * 16-KiB-Seite: 0x9369340, 0x9369350, 0x9369880 und 0x936A000 ergeben mit & ~0x3FFF alle
- * 0x9368000. Das ist der Grund, warum der Mod gestern mitlief, als das Handy-Payload die Seite
- * fuer sein ncall ausfuehrbar gemacht hatte - und warum er allein nicht lief. */
+/* Data, chain cave, the mod's block and the ncall of gta6-phone all lie in **one**
+ * 16 KiB page: 0x9369340, 0x9369350, 0x9369880 and 0x936A000 all give 0x9368000 with
+ * & ~0x3FFF. That is why the mod ran yesterday when the phone payload had made the page
+ * executable for its ncall - and why it did not run on its own. */
 #define CODE_SEITE     (MY_CAVE & ~0x3FFFULL)
 #define CODE_SEITE_LEN 0x4000
-#define NAVI_ID     0x0B30AD00ULL /* Kennung der Navi-Anweisung: ungerade rechts, gerade links, 0 keine */
-#define SPIELZEIT   0x0EB99610ULL /* Millisekunden-Zaehler des Spiels; gefunden ueber GTA6-Remote-Engine-Start */
-#define NAVI_DIST   0x0B30AD28ULL /* Entfernung zur Anweisung in Metern (float), genau 0 wenn keine laeuft */
+#define NAVI_ID     0x0B30AD00ULL /* id of the navigation instruction: odd right, even left, 0 none */
+#define SPIELZEIT   0x0EB99610ULL /* millisecond counter of the game; found via GTA6-Remote-Engine-Start */
+#define NAVI_DIST   0x0B30AD28ULL /* distance to the instruction in meters (float), exactly 0 when none is running */
 
-/* Ein frisch gestartetes GTA 6 nicht anfassen: in gta6-phone starb es dreimal rund 37 s nach
- * dem Start, als wir zu frueh im Speicher lasen. */
+/* Do not touch a freshly started GTA 6: in gta6-phone it died three times about 37 s after
+ * start when we read memory too early. */
 #define SCHONFRIST 120
 
 static FILE *g_log;
@@ -78,7 +78,7 @@ static void notify(const char *fmt, ...)
     notify_request_t r; va_list a;
     memset(&r, 0, sizeof(r));
     va_start(a, fmt); vsnprintf(r.message, sizeof(r.message), fmt, a); va_end(a);
-    out("Meldung: %s", r.message);
+    out("Notification: %s", r.message);
     sceKernelSendNotificationRequest(0, &r, sizeof(r), 0);
 }
 
@@ -94,7 +94,7 @@ static int has_title(pid_t pid)
     return 0;
 }
 
-/* Sucht GTA 6 und gibt ueber start zurueck, wann es gestartet wurde. */
+/* Finds GTA 6 and returns via start when it was started. */
 static pid_t find_game(long *start)
 {
     int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
@@ -116,29 +116,29 @@ static pid_t find_game(long *start)
     return found;
 }
 
-/* Lesen laeuft ueber den Kern und haengt sich nicht in den Spieltakt ein - das ist gefahrlos. */
+/* Reading goes through the kernel and does not hook into the game tick - that is safe. */
 static int rd(pid_t pid, uint64_t addr, void *dst, size_t len)
 {
     if (pid <= 0 || addr < 0x10000) return -1;
     return kernel_proc_copyout(pid, (intptr_t)addr, dst, len);
 }
 
-/* Wartet auf GTA 6, haelt die Schonfrist ein und prueft die Ladeadresse.
- * Gibt die pid zurueck, oder 0 - dann steht der Grund schon im Protokoll und als Meldung. */
+/* Waits for GTA 6, observes the grace period and checks the load address.
+ * Returns the pid, or 0 - then the reason is already in the log and as a notification. */
 static pid_t spiel_holen(const char *wer)
 {
     pid_t pid = 0; long start = 0;
-    for (int i = 0; i < 120 && !pid; ++i) {     /* bis zu 10 Minuten auf GTA 6 warten */
+    for (int i = 0; i < 120 && !pid; ++i) {     /* wait up to 10 minutes for GTA 6 */
         pid = find_game(&start);
         if (!pid) sleep(5);
     }
-    if (!pid) { notify("%s: GTA 6 laeuft nicht", wer); return 0; }
+    if (!pid) { notify("%s: GTA 6 is not running", wer); return 0; }
 
     const long jetzt = (long)time(NULL);
     if (jetzt - start < SCHONFRIST) {
         const int rest = (int)(SCHONFRIST - (jetzt - start));
-        out("Spiel ist erst %ld s alt, warte noch %d s", jetzt - start, rest);
-        notify("%s: warte %d s, das Spiel ist frisch gestartet", wer, rest);
+        out("Game is only %ld s old, waiting another %d s", jetzt - start, rest);
+        notify("%s: waiting %d s, the game has just started", wer, rest);
         sleep((unsigned)rest);
     }
 
@@ -146,8 +146,8 @@ static pid_t spiel_holen(const char *wer)
     if (kernel_dynlib_handle(pid, COMM, &handle) != 0) handle = 0;
     const intptr_t base = kernel_dynlib_mapbase_addr(pid, handle);
     if ((uint64_t)base != IMG_BASE) {
-        out("Ladeadresse %llx statt %llx", (unsigned long long)base, (unsigned long long)IMG_BASE);
-        notify("%s: unerwartete Ladeadresse %llx - nichts geaendert", wer,
+        out("Load address %llx instead of %llx", (unsigned long long)base, (unsigned long long)IMG_BASE);
+        notify("%s: unexpected load address %llx - nothing changed", wer,
                (unsigned long long)base);
         return 0;
     }

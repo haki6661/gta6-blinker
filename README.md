@@ -1,385 +1,385 @@
 # gta6-blinker
 
-Blinker nach dem Navi für **GTA 6** auf der gejailbreakten PS5.
+Indicators that follow the navigation for **GTA 6** on a jailbroken PS5.
 
-Sagt das Navi „links abbiegen" oder „rechts abbiegen", setzt das Spiel selbst den passenden
-Blinker des Fahrzeugs, in dem man sitzt. Kein Tastendruck, keine Automatisierung von außen: der
-Mod ist ein kleines Stück Code **im Spiel**, das die Navi-Anzeige mitliest und den Blinker über
-dieselbe Spielfunktion schaltet, die das Spiel selbst dafür benutzt.
+When the navigation says "turn left" or "turn right", the game itself sets the matching
+indicator of the vehicle you are sitting in. No button press, no automation from outside: the
+mod is a small piece of code **inside the game** that reads the navigation display and switches
+the indicator through the same game function the game itself uses for it.
 
-Nach dem Einspielen braucht es kein laufendes Payload mehr. Der Mod hängt im Spiel und arbeitet
-allein, bis GTA 6 beendet wird.
+After installation no running payload is needed any more. The mod hangs in the game and works
+on its own until GTA 6 is closed.
 
 | | |
 |---|---|
-| Spielversion | **01.002.001** — alle Adressen stehen fest, andere Versionen gehen nicht |
-| Konsole | PS5 mit Jailbreak und `elfldr` (Port 9021) |
-| Stand | 09.12.2026 — **im Fahrbetrieb erprobt**, beide Seiten richtig, läuft allein ohne weiteres Payload |
+| Game version | **01.002.001** — all addresses are fixed, other versions do not work |
+| Console | PS5 with jailbreak and `elfldr` (port 9021) |
+| Status | 09.12.2026 — **tested while driving**, both sides correct, runs on its own without any further payload |
 
 ## Installation
 
-Du brauchst nur die fertige Datei `gta6-blinker.elf` aus den
-[Releases](../../releases) — nichts zu bauen, nichts zu installieren.
+All you need is the finished file `gta6-blinker.elf` from the
+[Releases](../../releases) — nothing to build, nothing to install.
 
-**Voraussetzungen**
+**Requirements**
 
 | | |
 |---|---|
-| Konsole | PS5 mit Jailbreak und laufendem `elfldr` (hört auf Port **9021**). Erprobt auf Firmware 9.60 |
-| Spiel | GTA 6 in Version **01.002.001**. Alle Adressen stehen fest — **andere Versionen gehen nicht** und sollten gar nicht erst probiert werden |
-| Sonstiges | Ein Rechner oder Handy im selben Netz, von dem aus du eine Datei an die PS5 schicken kannst |
+| Console | PS5 with jailbreak and a running `elfldr` (listens on port **9021**). Tested on firmware 9.60 |
+| Game | GTA 6 in version **01.002.001**. All addresses are fixed — **other versions do not work** and should not even be tried |
+| Other | A computer or phone on the same network from which you can send a file to the PS5 |
 
-**Schritt für Schritt**
+**Step by step**
 
-1. **Spielstand speichern.** Der Mod schreibt in ein laufendes Spiel. Beim ersten Versuch
-   gehört das dazu.
-2. `gta6-blinker.elf` herunterladen.
-3. **GTA 6 starten und ins Spiel gehen** — nicht im Menü stehen bleiben. Dann **zwei Minuten
-   warten**: ein frisch gestartetes GTA 6 wird absichtlich erst nach 120 Sekunden angefasst,
-   weil zu frühes Lesen es in Vorversuchen zuverlässig zum Absturz gebracht hat.
-4. **Die Datei an die PS5 schicken**, Port 9021. Der kürzeste Weg, auf jedem Rechner mit
+1. **Save your game.** The mod writes into a running game. On the first try
+   that is part of it.
+2. Download `gta6-blinker.elf`.
+3. **Start GTA 6 and get into the game** — do not stay in the menu. Then **wait two minutes**:
+   a freshly started GTA 6 is deliberately left alone for 120 seconds, because reading too
+   early reliably crashed it in earlier attempts.
+4. **Send the file to the PS5**, port 9021. The shortest way, on any computer with
    `netcat`:
 
    ```bash
    nc <PS5-IP> 9021 < gta6-blinker.elf
    ```
 
-   Genauso gut geht jedes andere Werkzeug, das Payloads an den `elfldr` schickt — ein
-   Payload-Sender auf dem Handy, der PS5 Payload Manager, oder die PS5Upload-Engine:
+   Any other tool that sends payloads to the `elfldr` works just as well — a
+   payload sender on your phone, the PS5 Payload Manager, or the PS5Upload engine:
 
    ```bash
    curl -s -X POST "http://<Server-IP>:19113/api/payload/send?host=<PS5-IP>&port=9021"      --data-binary "@gta6-blinker.elf" -H "Content-Type: application/octet-stream"
    ```
 
-5. **Auf die Meldung achten.** Die Konsole zeigt kurz „Blinker an, ab 110 m". Ab jetzt
-   blinkt es.
-6. **Fahren.** Ein Navi-Ziel setzen und losfahren. Rund 110 Meter vor dem Abbiegen setzt der
-   Blinker auf der Seite, die das Navi ansagt.
+5. **Watch for the notification.** The console briefly shows "Indicators on, from 110 m". From now
+   on it blinks.
+6. **Drive.** Set a navigation destination and set off. About 110 meters before the turn the
+   indicator is set on the side the navigation announces.
 
-**Ausschalten:** dieselbe Datei **noch einmal** schicken. Die Konsole meldet „Blinker aus".
-Ein drittes Mal schaltet wieder ein.
+**Switching off:** send the same file **once more**. The console reports "Indicators off".
+A third time switches on again.
 
-**Nach dem Beenden von GTA 6 ist der Mod weg.** Das Spiel selbst wird nicht verändert, auf der
-Konsole bleibt nichts dauerhaft liegen, und ein Spielstand kann durch den Mod nicht kaputtgehen.
+**After GTA 6 is closed the mod is gone.** The game itself is not modified, nothing stays
+on the console permanently, and a save game cannot be broken by the mod.
 
-### Was du vorher wissen solltest
+### What you should know first
 
-- **Allein laden.** Das ist der wichtigste Punkt, und er ist schlimmer, als es aussieht. Der
-  Blinker legt Code und Daten in den freien Rest des Code-Segments — RVA `0x8F69340`,
-  `0x8F69350`, `0x8F69360`, `0x8F69380` und `0x8F6A000` bis `0x8F6A1F8`. Dieselben Bytes sind in
-  der gemeinsamen Speicherkarte von [VI-Patch](https://github.com/ZiZc3/VI-Patch)
-  (`src/caves.map`) **anderen Mods zugeteilt**:
+- **Load it alone.** This is the most important point, and it is worse than it looks. The
+  indicator puts code and data into the free rest of the code segment — RVA `0x8F69340`,
+  `0x8F69350`, `0x8F69360`, `0x8F69380` and `0x8F6A000` to `0x8F6A1F8`. The same bytes are
+  **assigned to other mods** in the shared memory map of [VI-Patch](https://github.com/ZiZc3/VI-Patch)
+  (`src/caves.map`):
 
-  | Unsere Bytes (RVA) | Dort eingetragen für |
+  | Our bytes (RVA) | Assigned there to |
   |---|---|
-  | `0x8F69340`–`0x8F69360` | First person (Kamera-Cave) |
+  | `0x8F69340`–`0x8F69360` | First person (camera cave) |
   | `0x8F69380` | Own block loader |
-  | `0x8F6A000`–`0x8F6A1F8` | No clothing — und zusätzlich beansprucht von rawaim |
-  | alles davon | **CheatRunner** (`0x8F69300`–`0x8F6A7B0`) und GTA VI TR |
+  | `0x8F6A000`–`0x8F6A1F8` | No clothing — and additionally claimed by rawaim |
+  | all of it | **CheatRunner** (`0x8F69300`–`0x8F6A7B0`) and GTA VI TR |
 
-  Heisst: **nicht zusammen mit VI-Patch**, nicht mit etwas, das auf dessen Karte gebaut ist, und
-  nicht mit CheatRunner. Dazu hängen am Skript-Takt `0x707C1FB` auch der LeonidaLoader und das
-  `ncall` von gta6-phone. Wer zwei davon gleichzeitig lädt, überschreibt sich gegenseitig.
+  Meaning: **not together with VI-Patch**, not with anything built on its map, and
+  not with CheatRunner. In addition, LeonidaLoader and the `ncall` of gta6-phone also hang on the
+  script tick `0x707C1FB`. Whoever loads two of them at the same time overwrites each other.
 
-  Dass es hier trotzdem lief, heisst nur, dass die anderen Mods ihren Platz nicht wirklich
-  benutzt haben. Darauf ist kein Verlass. Der saubere Weg für ein Payload ist eigener
-  Speicher — siehe [offene Punkte](#was-noch-fehlt).
-- **Nur Einzelspieler.** In GTA Online hat so ein Eingriff nichts zu suchen.
-- **Keine Garantie.** Code in ein laufendes Spiel zu schreiben kann es zum Absturz bringen. Bei
-  diesem Mod hält es, aber die Verantwortung liegt bei dir.
+  That it worked here anyway only means the other mods did not actually use their
+  spot. There is no relying on that. The clean way for a payload is its own
+  memory — see [open points](#what-is-still-missing).
+- **Single player only.** Such an intervention has no business in GTA Online.
+- **No guarantee.** Writing code into a running game can crash it. With
+  this mod it holds, but the responsibility is yours.
 
-### Einstellungen
+### Settings
 
 | | |
 |---|---|
-| Schwelle | Steht in `/data/gta6-blinker/meter` eine Zahl, gilt sie als Entfernung in Metern, ab der geblinkt wird. Ohne Datei: 110 m — das Navi kündigt bei 130 bis 145 m an, es wird also fast so früh geblinkt, wie das Spiel die Anweisung zeigt. Eine **0** schaltet immer aus |
-| Protokoll | `/data/gta6-blinker/blinker.log` — dort steht, was beim Ein- und Aushängen passiert ist |
+| Threshold | If `/data/gta6-blinker/meter` contains a number, it is used as the distance in meters from which the indicator blinks. Without the file: 110 m — the navigation announces at 130 to 145 m, so it blinks almost as early as the game shows the instruction. A **0** always switches off |
+| Log | `/data/gta6-blinker/blinker.log` — shows what happened during hooking and unhooking |
 
-### Wenn es nicht blinkt
+### If it does not blink
 
-| Beobachtung | Woran es liegt |
+| Observation | Cause |
 |---|---|
-| Keine Meldung auf der Konsole | Der `elfldr` läuft nicht oder hört auf einem anderen Port |
-| Meldung „GTA 6 läuft nicht" | Das Spiel war nicht offen. Das Payload wartet bis zu zehn Minuten darauf |
-| Meldung kommt, aber es blinkt nie | Fast sicher die falsche Spielversion. Prüfe, dass es **01.002.001** ist |
-| Es blinkt einmal und dann nicht mehr | Ein anderer Mod hat sich über dieselbe Stelle gelegt |
-| Das Spiel stürzt ab | Ein zweiter Mod an derselben Stelle, oder zu früh geladen (die zwei Minuten abwarten) |
+| No notification on the console | The `elfldr` is not running or listens on a different port |
+| Notification "GTA 6 is not running" | The game was not open. The payload waits up to ten minutes for it |
+| Notification appears, but it never blinks | Almost certainly the wrong game version. Check that it is **01.002.001** |
+| It blinks once and then no more | Another mod has laid itself over the same spot |
+| The game crashes | A second mod at the same spot, or loaded too early (wait the two minutes) |
 
-## Selbst bauen
+## Building it yourself
 
-Nur nötig, wenn du etwas ändern willst. Mit dem
+Only necessary if you want to change something. With the
 [ps5-payload-dev SDK](https://github.com/ps5-payload-dev/sdk):
 
 ```bash
 bash payload/build_wsl.sh
 ```
 
-Das Skript baut zuerst mit `tools/asm.sh` den Spiel-Code aus [`payload/asm/blinker.S`](payload/asm/blinker.S)
-nach `payload/blinker.h` und danach das Payload. Heraus kommen `payload/gta6-blinker.elf` und
-der Leser `payload/gta6-blinker-leser.elf`.
+The script first uses `tools/asm.sh` to build the game code from [`payload/asm/blinker.S`](payload/asm/blinker.S)
+into `payload/blinker.h` and then the payload. The results are `payload/gta6-blinker.elf` and
+the reader `payload/gta6-blinker-leser.elf`.
 
-## Wie es arbeitet
+## How it works
 
-### Die beiden Felder, auf die es ankommt
+### The two fields that matter
 
-GTA 6 hält die laufende Navi-Anweisung an **festen Adressen** — denselben bei jedem Spielstart,
-weil das Spiel immer nach `0x400000` lädt:
+GTA 6 keeps the current navigation instruction at **fixed addresses** — the same ones at every
+game start, because the game always loads at `0x400000`:
 
-| Adresse | Inhalt |
+| Address | Contents |
 |---|---|
-| `0xB30AD00` | int32, Kennung der Anweisung |
-| `0xB30AD28` | float, Entfernung zur Anweisung in Metern |
-| `0xB30AD10` | derselbe Abstand als Text, so wie er über der Karte steht (`"108 m"`) |
+| `0xB30AD00` | int32, id of the instruction |
+| `0xB30AD28` | float, distance to the instruction in meters |
+| `0xB30AD10` | the same distance as text, as it appears above the map (`"108 m"`) |
 
-Die Kennungen, am Spiel abgelesen:
+The ids, read off the game:
 
-| Kennung | Anweisung | | Kennung | Anweisung |
+| Id | Instruction | | Id | Instruction |
 |---|---|---|---|---|
-| 1 | Rechts abbiegen | | 2 | Links abbiegen |
-| 3 | Rechts halten | | 4 | Links halten |
-| 7 | (rechts) | | 6, 8 | (links) |
-| 9 | (nach rechts umdrehen) | | 10 | Nach links umdrehen |
+| 1 | Turn right | | 2 | Turn left |
+| 3 | Keep right | | 4 | Keep left |
+| 7 | (right) | | 6, 8 | (left) |
+| 9 | (U-turn to the right) | | 10 | U-turn to the left |
 
-**Ungerade heißt rechts, gerade heißt links.** Die Paare sind nach Art der Anweisung geordnet
-(1/2 abbiegen, 3/4 halten, 9/10 umdrehen), und darum gilt die Regel auch für die Kennungen, deren
-Anweisungstext noch nicht zugeordnet ist. **10** wurde am 08.12.2026 im Spiel abgelesen
-(„Nach links umdrehen", eine Wende) und hat die Regel bestätigt; **9** ist danach die Wende nach
-rechts, noch nicht gesehen.
+**Odd means right, even means left.** The pairs are ordered by kind of instruction
+(1/2 turn, 3/4 keep, 9/10 U-turn), and that is why the rule also holds for the ids whose
+instruction text is not yet assigned. **10** was read off in the game on 08.12.2026
+("U-turn to the left", a U-turn) and confirmed the rule; **9** is then the U-turn to the
+right, not yet seen.
 
-**Stolperstein:** die Kennung wird *nicht* zurückgesetzt, wenn keine Route läuft — sie bleibt auf
-dem letzten Wert stehen. Verlässlich ist nur die Entfernung: die steht dann auf genau `0.00`.
-Der Mod entscheidet deshalb an der Entfernung, nicht an der Kennung.
+**Stumbling block:** the id is *not* reset when no route is running — it stays at
+the last value. Only the distance is reliable: it then reads exactly `0.00`.
+The mod therefore decides by the distance, not by the id.
 
-### Der Weg zum Fahrzeug
+### The path to the vehicle
 
-Abgeschrieben von der Spielfunktion „Fahrzeug der Figur" (`0x719F040`), die ihr übergebenes Handle
-gar nicht benutzt, sondern selbst in ein Global greift:
-
-```
-[0xE0DBCB0]            Halter der Spielfigur
-  +0x9C                Handle der Figur
-0x411560(Handle)       Handle -> Objekt (Tabellensuche, 0x4B Byte, ohne Stapel und Nebenwirkung)
-  +0x10 Bit 5 und +0x8A8 != 0 ? +0x8A8 : +0x8B8     das Fahrzeug
-```
-
-Dieser Weg wurde **lesend nachgerechnet** und gegen den Fahrzeugzeiger geprüft, den dasselbe
-Spiel über drei echte Funktionsaufrufe liefert: gleiches Ergebnis. Aus dem Fahrzeugzeiger macht
-`0xC962F0(Fahrzeug, &aus16, 2)` das 16-Byte-Handle, das die Blinker-Funktion erwartet.
-
-### Wie der Blinker gesetzt wird
-
-Über die Spielfunktion, die das Spiel selbst dafür benutzt:
+Copied from the game function "vehicle of the character" (`0x719F040`), which does not use the
+handle passed to it at all but reaches into a global itself:
 
 ```
-0x71B07F0   SET_VEHICLE_INDICATOR_LIGHTS(Handle [2 Argumentplätze], Seite, An)
-            Seite 1 = links, Seite 0 = rechts;  "aus" braucht beide Seiten
+[0xE0DBCB0]            holder of the player character
+  +0x9C                handle of the character
+0x411560(handle)       handle -> object (table lookup, 0x4B bytes, no stack and no side effects)
+  +0x10 bit 5 and +0x8A8 != 0 ? +0x8A8 : +0x8B8     the vehicle
 ```
 
-Gerufen wird sie wie eine Skript-Funktion: `rdi` zeigt auf drei Felder — Zeiger auf die
-Argumentplätze, Zeiger auf das Ergebnis, Anzahl der Plätze (hier 4, das Handle belegt zwei).
-Die Funktion überschreibt die Argumentplätze, sie werden darum vor jedem Aufruf neu gefüllt.
+This path was **recomputed by reading** and checked against the vehicle pointer that the same
+game delivers through three real function calls: same result. From the vehicle pointer,
+`0xC962F0(vehicle, &out16, 2)` makes the 16-byte handle that the indicator function expects.
 
-**Ein Aufruf genügt — das Spiel blinkt von selbst weiter.** Der Mod ruft deshalb nur, wenn sich
-der Soll-Zustand ändert, nicht laufend.
+### How the indicator is set
 
-> **Sackgasse, damit sie niemand zweimal läuft:** im Fahrzeugobjekt stehen Seite (`+0xA7E`,
-> 10 = links, 11 = rechts) und ein Blinkerbit (`+0xC6`, Bit 2), dazu eine Kopie der Seite über
-> `+0xA38` bei `+0x8E`. Die lassen sich schreiben, die Werte bleiben auch stehen — am Bildschirm
-> leuchtet aber **keine Lampe**. Diese Felder sind nur Anzeige am Ende der Kette, nicht der Schalter.
+Through the game function that the game itself uses for it:
 
-### Einhängen
+```
+0x71B07F0   SET_VEHICLE_INDICATOR_LIGHTS(handle [2 argument slots], side, on)
+            side 1 = left, side 0 = right;  "off" needs both sides
+```
 
-Eingehängt wird im **Skript-Takt**: die Spielfunktion „Figur des Spielers" (`0x707C1D0`) ruft bei
-`0x707C1FB` eine Sperrfunktion, und genau dort lassen sich Spielfunktionen gefahrlos rufen — vor
-dem Aufruf, also bevor irgendeine Sperre gehalten wird. Dieser 5-Byte-Aufruf zeigt stattdessen auf
-einen 10 Byte langen Ketten-Cave: erst der Blinker-Block, dann weiter zum bisherigen Ziel.
+It is called like a script function: `rdi` points to three fields — pointer to the
+argument slots, pointer to the result, number of slots (here 4, the handle takes two).
+The function overwrites the argument slots, so they are refilled before every call.
 
-| Adresse | Inhalt |
+**One call is enough — the game keeps blinking by itself.** The mod therefore only calls when
+the target state changes, not continuously.
+
+> **Dead end, so nobody walks it twice:** in the vehicle object there are the side (`+0xA7E`,
+> 10 = left, 11 = right) and an indicator bit (`+0xC6`, bit 2), plus a copy of the side via
+> `+0xA38` at `+0x8E`. They can be written, the values even stay — but on screen
+> **no lamp** lights up. These fields are only display at the end of the chain, not the switch.
+
+### Hooking in
+
+Hooking happens in the **script tick**: the game function "player character" (`0x707C1D0`) calls
+a lock function at `0x707C1FB`, and exactly there game functions can be called safely — before
+the call, i.e. before any lock is held. This 5-byte call points instead to
+a 10-byte chain cave: first the indicator block, then on to the previous target.
+
+| Address | Contents |
 |---|---|
-| `0x9369340` | Daten, 16 Byte: Schwelle (float, 0 = aus), Stand (0 aus, 1 links, 2 rechts), Nachlauf in Takten, Zähler |
-| `0x9369350` | Ketten-Cave, 10 Byte |
-| `0x9369380` | Takt-Zähler, läuft frei mit |
-| `0x936A000` | Blinker-Block, 444 Byte |
+| `0x9369340` | Data, 16 bytes: threshold (float, 0 = off), state (0 off, 1 left, 2 right), run-on in ticks, counter |
+| `0x9369350` | Chain cave, 10 bytes |
+| `0x9369380` | Tick counter, runs freely |
+| `0x936A000` | Indicator block, 444 bytes |
 
-Alle vier Werte lassen sich im laufenden Spiel verstellen, ohne das Payload neu zu laden —
-ein zweites Laden würde den Mod abschalten. Die Schwelle steht bei `0x9369340`, der Nachlauf
-bei `0x9369348`.
+All four values can be adjusted in the running game without reloading the payload —
+a second load would switch the mod off. The threshold is at `0x9369340`, the run-on
+at `0x9369348`.
 
-**Die Einhängestelle läuft rund 500 Mal je Sekunde**, nicht einmal je Bild — am Takt-Zähler
-gemessen. Der Block kehrt im Normalfall nach etwa zwanzig Befehlen zurück, das fällt nicht ins
-Gewicht; für den Nachlauf heißt es aber, dass 1000 Takte rund zwei Sekunden sind.
+**The hook site runs about 500 times per second**, not once per frame — measured with the
+tick counter. In the normal case the block returns after about twenty instructions, which does
+not matter; for the run-on it means, however, that 1000 ticks are about two seconds.
 
-Dieselbe Stelle benutzen auch der VI-Patch, der LeonidaLoader und der `ncall` des Handy-Payloads
-— der Mod kettet sich hinter ein dort bereits vorhandenes bekanntes Ziel und lässt fremden Code
-unberührt. **VI-Patch oder LeonidaLoader und dieser Mod gehören nicht zusammen in eine Sitzung.**
+VI-Patch, LeonidaLoader and the `ncall` of the phone payload use the same spot too
+— the mod chains itself behind an already present known target there and leaves foreign code
+untouched. **VI-Patch or LeonidaLoader and this mod do not belong together in one session.**
 
-Geschrieben wird erst der Code und zuletzt das Ziel des Aufrufs — und zwar **nur die vier Byte
-des rel32 hinter dem `E8`**, nicht alle fünf. Diese vier Byte liegen bei `0x707C1FC`, also an
-einer durch 4 teilbaren Adresse (ein `_Static_assert` sichert das zu). Ein Strang sieht damit
-immer entweder das alte oder das neue Ziel, nie eine halb geschriebene Anweisung. **Deshalb
-braucht es kein `SIGSTOP`:** das Spiel wird gar nicht erst angehalten. Bis zum 09.12.2026 wurden
-alle fünf Byte geschrieben und das Spiel dazu angehalten — ein angehaltenes Spiel mit 60 Threads
-und offenen GPU-Aufträgen war nach den Abstürzen jenes Tages selbst ein Verdächtiger. Jeder
-Schreibzugriff wird zurückgelesen. Vorher prüft das Payload, dass die
-Ladeadresse stimmt, an der Aufrufstelle wirklich ein Aufruf steht, das bisherige Ziel ein
-bekanntes ist und die Codestellen leer sind oder genau unseren Code enthalten. Passt etwas nicht,
-wird **nichts** geschrieben.
+The code is written first and the target of the call last — and **only the four bytes
+of the rel32 behind the `E8`**, not all five. These four bytes lie at `0x707C1FC`, i.e. at
+an address divisible by 4 (a `_Static_assert` guarantees that). A thread thus always sees
+either the old or the new target, never a half-written instruction. **That is why
+no `SIGSTOP` is needed:** the game is not stopped at all. Until 09.12.2026 all
+five bytes were written and the game was stopped for it — a stopped game with 60 threads
+and open GPU jobs was itself a suspect after the crashes of that day. Every
+write is read back. Beforehand the payload checks that the
+load address is right, that there really is a call at the call site, that the previous target is a
+known one, and that the code locations are empty or contain exactly our code. If anything does not fit,
+**nothing** is written.
 
-### Von Hand blinken bleibt möglich
+### Signalling by hand remains possible
 
-Der Mod ruft nur bei einem Wechsel: eine Anweisung kommt in Reichweite (einmal an), sie fällt weg
-oder wechselt die Seite (einmal aus, einmal an). Dazwischen rührt er den Blinker nicht an, man kann
-also jederzeit selbst blinken. Steigt man aus, merkt er sich nur „aus" und schaltet nichts.
+The mod only calls on a change: an instruction comes into range (once on), it drops away
+or changes side (once off, once on). In between it does not touch the indicator, so you can
+signal yourself at any time. If you get out, it only notes "off" and switches nothing.
 
-### Nachlauf
+### Run-on
 
-Nach dem Wegfallen der Anweisung blinkt es noch **eine Sekunde** weiter — die Entfernung fällt
-schon an der Kreuzung auf `0.00`, der Blinker soll aber noch im Abbiegen stehen.
+After the instruction drops away it keeps blinking for **one more second** — the distance drops
+to `0.00` already at the junction, but the indicator should still be on during the turn.
 
-Gezählt wird in **echter Spielzeit**, nicht in Takten: der Mod liest den Millisekunden-Zähler des
-Spiels bei `0xEB99610`. Ein Takt-Zähler wäre keine Zeit, weil die Einhängestelle je nach Last
-zwischen 640 und 1400 Mal je Sekunde läuft — derselbe Zählerstand wäre also einmal 0,4 und
-einmal 1,6 Sekunden. Beim Einhängen liest das Payload den Zähler zweimal im Abstand von 300 ms;
-läuft er nicht wie eine Uhr, hängt es sich **gar nicht** ein, denn dann würde der Blinker nach
-dem Abbiegen nie wieder ausgehen.
+Counting is done in **real game time**, not in ticks: the mod reads the game's millisecond
+counter at `0xEB99610`. A tick counter would not be time, because the hook site runs
+between 640 and 1400 times per second depending on load — the same counter value would be 0.4
+seconds once and 1.6 seconds another time. When hooking, the payload reads the counter twice 300 ms apart;
+if it does not run like a clock, it **does not hook at all**, because then the indicator would
+never go off again after the turn.
 
 
 
-Die Entfernung fällt schon **an der Kreuzung** auf 0, nicht erst nach dem Abbiegen. Ohne
-Nachlauf ginge der Blinker genau dort aus, während man noch einlenkt. Darum bleibt er nach dem
-Wegfallen der Anweisung noch rund zwei Sekunden an (1000 Takte, `0x9369348`). Kommt in dieser
-Zeit die nächste Anweisung, bleibt er einfach an bzw. wechselt die Seite.
+The distance drops to 0 already **at the junction**, not only after the turn. Without
+run-on the indicator would go off exactly there, while you are still turning in. That is why it stays on for
+about two more seconds after the instruction drops away (1000 ticks, `0x9369348`). If the next instruction arrives in this
+time, it simply stays on or changes side.
 
-## Stand: er läuft allein
+## Status: it runs on its own
 
-Am 09.12.2026 im Spiel bestätigt: der Blinker setzt, **ohne ein weiteres Payload in der Kette**.
-Vorher ging es nur, solange das Handy-Payload mit eingehängt war.
+Confirmed in the game on 09.12.2026: the indicator sets **without any further payload in the chain**.
+Before, it only worked as long as the phone payload was hooked in as well.
 
-Der Unterschied ist das **atomare Umbiegen**. Vorher wurden fünf Byte der Aufrufstelle ersetzt
-und das Spiel dabei mit `SIGSTOP` angehalten; das hat es zweimal zerlegt. Jetzt wird nur das
-rel32 geschrieben — vier ausgerichtete Byte, ein einziger Schreibzugriff — und das `E8` bleibt
-stehen, sodass jeder Strang entweder das alte oder das neue Ziel sieht und nichts angehalten
-werden muss.
+The difference is the **atomic redirect**. Before, five bytes of the call site were replaced
+and the game stopped with `SIGSTOP` meanwhile; that broke it twice. Now only the
+rel32 is written — four aligned bytes, a single write access — and the `E8` stays
+in place, so every thread sees either the old or the new target and nothing has to
+be stopped.
 
-## Absicherung gegen gleichzeitiges Betreten
+## Protection against concurrent entry
 
-Am 09.12.2026 wurde gemessen, dass die Einhängestelle von **drei Strängen** gerufen wird
-(Stapel-Kennungen `7ee9`, `7eea`, `7eeb` mit 89.893, 477.529 und 6 Durchläufen in knapp sieben
-Minuten, zusammen rund 1.400 Takte je Sekunde). Laufen zwei Stränge zugleich durch den Block,
-sehen beide denselben Wechsel und **beide rufen das Native**.
+On 09.12.2026 it was measured that the hook site is called by **three threads**
+(stack ids `7ee9`, `7eea`, `7eeb` with 89,893, 477,529 and 6 passes in just under seven
+minutes, together about 1,400 ticks per second). If two threads run through the block at once,
+both see the same change and **both call the native**.
 
-Deshalb nimmt der Block am Anfang eine Sperre — `lock cmpxchg` auf `0x9369360` — und gibt sie am
-einzigen Ausgang wieder ab. Wer sie nicht bekommt, tut diesen Durchlauf nichts; der nächste Takt
-kommt in Millisekunden. Das `ncall` des Handy-Payloads macht an derselben Stelle dasselbe.
+That is why the block takes a lock at the start — `lock cmpxchg` on `0x9369360` — and releases it at the
+single exit. Whoever does not get it does nothing this pass; the next tick
+comes in milliseconds. The `ncall` of the phone payload does the same at the same spot.
 
-Zwei Nebenwirkungen, die man kennen muss: der Takt-Zähler wird bei übersprungenen Durchläufen
-nicht erhöht, fällt unter Last also etwas zu niedrig aus. Und stürbe ein Strang mitten im Block,
-bliebe die Sperre auf 1 stehen und der Mod wäre still, bis er neu eingehängt wird — lautlos, aber
-unwahrscheinlich, weil sie nur Mikrosekunden gehalten wird.
+Two side effects you need to know: the tick counter is not incremented on skipped passes,
+so under load it comes out slightly too low. And if a thread died in the middle of the block,
+the lock would stay at 1 and the mod would be silent until it is hooked in again — silently, but
+unlikely, because it is only held for microseconds.
 
-## Der Leser: sieht nach, ohne etwas anzufassen
+## The reader: looks without touching anything
 
-`gta6-blinker-leser.elf` ist ein zweites Payload, das **nichts schreiben kann** — es bindet nur
-`payload/gemein.h` ein, und dort gibt es keine Schreibfunktion. Es beantwortet die zwei Fragen,
-die nach den Abstürzen vom 09.12.2026 offen sind:
+`gta6-blinker-leser.elf` is a second payload that **cannot write anything** — it includes only
+`payload/gemein.h`, and there is no write function there. It answers the two questions
+that are open after the crashes of 09.12.2026:
 
-1. **Was steht gerade an der Einhängestelle, und worauf zeigt der Aufruf?** Sperrfunktion,
-   unser Cave, `ncall` oder fremder Code — das Payload benennt es.
-2. **Ist der Speicher, den der Mod benutzt, wirklich frei?** Alle Adressen des Mods stammen aus
-   einer Landkarte, nicht aus einer Prüfung. Ein einzelner Blick genügt dafür nicht: steht dort
-   eine 0, kann das Spiel die Stelle trotzdem gelegentlich benutzen. Deshalb liest der Leser
-   `0x9369340`–`0x93693FF` und `0x936A000` **zwanzigmal im Abstand einer Sekunde** und
-   protokolliert jedes Byte, das sich dabei bewegt.
+1. **What is at the hook site right now, and what does the call point to?** Lock function,
+   our cave, `ncall` or foreign code — the payload names it.
+2. **Is the memory the mod uses really free?** All addresses of the mod come from
+   a map, not from a check. A single look is not enough for that: if there is
+   a 0, the game can still occasionally use the spot. That is why the reader reads
+   `0x9369340`–`0x93693FF` and `0x936A000` **twenty times, one second apart**, and
+   logs every byte that moves.
 
-Das Protokoll liegt in `/data/gta6-blinker/leser.log`, eine Kurzfassung kommt als Meldung auf den
-Bildschirm. Lesen läuft über den Kern und hängt sich nicht in den Spieltakt ein, kann das Spiel
-also nicht umbringen.
+The log is in `/data/gta6-blinker/leser.log`, a short version appears as a notification on the
+screen. Reading goes through the kernel and does not hook into the game tick, so it cannot
+kill the game.
 
-## Messfassung: ruft nichts, zählt nur
+## Measuring build: calls nothing, only counts
 
-Am 09.12.2026 ist GTA 6 ein bis zwei Minuten nach dem Einspielen abgestürzt. Belegt ist die
-Ursache nicht — es gab keinen Absturzbericht —, aber beim Nachsehen kam ein echter Fehler
-heraus: **der Blinker-Block hat keine Absicherung gegen gleichzeitiges Betreten.** `ncall`,
-das an derselben Stelle hängt, hat mit Absicht eine (`lock cmpxchg`). Und die Stelle läuft
-rund 500 Mal je Sekunde, also etwa 17 Mal je Bild — das kann ein Strang sein, der oft läuft,
-oder mehrere, die sich überschneiden. Laufen zwei zugleich durch den Block, sehen beide
-denselben Wechsel und **beide rufen das Native**.
+On 09.12.2026 GTA 6 crashed one to two minutes after installation. The cause is not proven —
+there was no crash report —, but looking into it turned up a real flaw: **the indicator block has no
+protection against concurrent entry.** `ncall`, which hangs at the same spot, deliberately has
+one (`lock cmpxchg`). And the spot runs
+about 500 times per second, i.e. about 17 times per frame — that can be one thread that runs often,
+or several that overlap. If two run through the block at once, both see
+the same change and **both call the native**.
 
-Davon hängt ab, ob eine Absicherung reicht oder ob der Aufruf an dieser Stelle grundsätzlich
-zu riskant ist. Deshalb gibt es `payload/asm/messer.S`, 107 Byte, die **keine einzige
-Spielfunktion und kein Feld des Spiels** anfassen. Sie zählen nur:
+Whether protection is enough or whether the call at this spot is simply too
+risky depends on that. That is why there is `payload/asm/messer.S`, 107 bytes that touch **not a single
+game function and no field of the game**. They only count:
 
-| Adresse | Inhalt |
+| Address | Contents |
 |---|---|
-| `0x9369340` | Sperre (nur zum Zählen), Takte insgesamt, wie oft die Sperre belegt war, wie oft die Tabelle voll war — je 4 Byte |
-| `0x9369380` | acht Plätze zu 16 Byte: Kennung des Strangs, Anzahl der Durchläufe |
+| `0x9369340` | Lock (only for counting), ticks in total, how often the lock was taken, how often the table was full — 4 bytes each |
+| `0x9369380` | eight slots of 16 bytes: id of the thread, number of passes |
 
-Die Kennung eines Strangs sind die oberen Bits von `rsp` (ohne die untersten 20, also in
-Schritten von 1 MiB) — jeder Strang hat seinen eigenen Stapel. **Beim Ablesen beachten:**
-liegt ein Stapel knapp an einer MiB-Grenze, kann ein einziger Strang zwei Plätze belegen,
-deren Kennungen sich um genau 1 unterscheiden. Mehrere Plätze sind also erst dann mehrere
-Stränge, wenn die Kennungen weit auseinanderliegen.
+The id of a thread is the upper bits of `rsp` (without the lowest 20, i.e. in
+steps of 1 MiB) — every thread has its own stack. **When reading it off, note:**
+if a stack lies just at a MiB boundary, a single thread can occupy two slots
+whose ids differ by exactly 1. Several slots are therefore only several
+threads if the ids lie far apart.
 
-Anschalten, auf der Konsole:
+Switch it on, on the console:
 
 ```sh
-mkdir -p /data/gta6-blinker && touch /data/gta6-blinker/messen
+mkdir -p /data/gta6-blinker && touch /data/gta6-blinker/measure
 ```
 
-Danach das Payload laden — es baut dann die Messfassung ein statt des Blinkers und meldet
-„Messblock an". Eine Weile fahren, dann **noch einmal laden**: das Payload schreibt die
-Zähler ins Protokoll `/data/gta6-blinker/blinker.log`, meldet sie kurz auf dem Bildschirm und
-hängt die Messfassung wieder aus. Man braucht dafür also nichts, was im Spielspeicher liest.
-Zurück zum Blinker: die Datei `messen` löschen.
+Then load the payload — it installs the measuring build instead of the indicator and reports
+"Measuring block on". Drive for a while, then **load once more**: the payload writes the
+counters to the log `/data/gta6-blinker/blinker.log`, reports them briefly on the screen and
+unhooks the measuring build again. So you need nothing that reads game memory for this.
+Back to the indicator: delete the file `measure`.
 
-Welche Fassung ausgehängt wird, entscheidet **der Speicher**, nicht die Schalterdatei: das
-Payload vergleicht, was an der Codestelle steht, und richtet sich danach.
+Which build is unhooked is decided by **the memory**, not by the switch file: the
+payload compares what is at the code location and acts accordingly.
 
-## Weiterverwenden — gerne
+## Reuse it — gladly
 
-**Baut das ein, wo ihr wollt.** In euren eigenen Trainer, in ein Mod-Menü, in eine grössere
-Mod-Sammlung, umgeschrieben oder in Stücken. Die Adressen, der Weg zum Fahrzeug, die
-Argumentfolge des Natives und die Art, den Aufruf atomar umzubiegen, stehen hier ausdrücklich
-zum Nachmachen — das Herausfinden war die Arbeit, nicht das Abschreiben.
+**Build this in wherever you like.** Into your own trainer, a mod menu, a bigger
+mod collection, rewritten or in pieces. The addresses, the path to the vehicle, the
+argument order of the native and the way of redirecting the call atomically are explicitly here
+to be copied — finding them out was the work, not the copying.
 
-**Eine Erwähnung wäre nett.** Keine Pflicht, kein Formular, eine Zeile im Readme oder in den
-Credits reicht. Ein Hinweis zurück auf dieses Projekt hilft dem Nächsten, der dieselbe Stelle
-im Spiel sucht.
+**A mention would be nice.** No obligation, no form, one line in the readme or in the
+credits is enough. A pointer back to this project helps the next person who is looking for the same spot
+in the game.
 
-Damit das auch rechtlich gilt und nicht nur freundlich gemeint ist, liegt der Teil, den man
-tatsächlich einbaut, unter **MIT**:
+So that this also holds legally and is not only meant kindly, the part you
+actually build in is under **MIT**:
 
-| Teil | Lizenz | Was das bedeutet |
+| Part | License | What it means |
 |---|---|---|
-| [`payload/asm/blinker.S`](payload/asm/blinker.S), [`payload/asm/messer.S`](payload/asm/messer.S) | **MIT** | Der eigentliche Mod. Hängt an keinem fremden Header. Nimm ihn in einen geschlossenen Trainer, in ein Mod-Menü, in was du willst |
-| Die Erkenntnisse: Adressen, Feldbedeutungen, Argumentfolge, das atomare Umbiegen | **frei** | Fakten lassen sich nicht lizenzieren. Benutze sie, ohne hier irgendetwas beachten zu müssen |
-| `payload/main.c`, `payload/leser.c`, `payload/gemein.h` | **GPL-3.0-or-later** | Das Lade-Payload. Es bindet `<ps5/kernel.h>` aus dem ps5-payload-dev-SDK ein, und das steht selbst unter GPL-3 — anders geht es nicht. Wer diesen Teil kopiert, erbt die GPL. Wer nur den Block oder das Wissen nimmt, nicht |
+| [`payload/asm/blinker.S`](payload/asm/blinker.S), [`payload/asm/messer.S`](payload/asm/messer.S) | **MIT** | The actual mod. Depends on no foreign header. Put it in a closed trainer, a mod menu, whatever you want |
+| The findings: addresses, field meanings, argument order, the atomic redirect | **free** | Facts cannot be licensed. Use them without having to heed anything here |
+| `payload/main.c`, `payload/leser.c`, `payload/gemein.h` | **GPL-3.0-or-later** | The loader payload. It includes `<ps5/kernel.h>` from the ps5-payload-dev SDK, which is itself under GPL-3 — there is no other way. Whoever copies this part inherits the GPL. Whoever takes only the block or the knowledge does not |
 
-## Was noch fehlt
+## What is still missing
 
-**Eigener Speicher statt des gemeinsamen Restes.** Der Blinker sitzt im freien Ende des
-Code-Segments, und dort ist jeder Byte mehrfach vergeben (siehe oben). VI-Patch macht es für
-seine reinen Payload-Mods richtig: ein kurzer Einmal-Code ruft `mmap` **im Spiel** und bekommt
-einen eigenen RWX-Block (bei ihm 256 KB ab RVA `0xE800000`), der niemandem gehört. Genau das
-bräuchte dieser Mod auch, dann wäre er mit allem verträglich.
+**Own memory instead of the shared rest.** The indicator sits in the free end of the
+code segment, and there every byte is assigned several times over (see above). VI-Patch does it right for
+its pure payload mods: a short one-time code calls `mmap` **in the game** and gets
+its own RWX block (for it 256 KB from RVA `0xE800000`) that belongs to nobody. Exactly that
+is what this mod would need too, then it would be compatible with everything.
 
-## Dank
+## Thanks
 
-- [GTA6-Remote-Engine-Start](https://github.com/Diner0l/GTA6-Remote-Engine-Start) von Diner0l:
-  dort stand der Millisekunden-Zähler `0xEB99610`, mit dem der Nachlauf jetzt eine echte Sekunde
-  ist statt einer geschätzten. Dort stehen auch der Pad-Zustand (`0xE463660`) und der Hinweis,
-  dass die Sperre des Spiels **rekursiv** ist — was erklärt, warum an dieser Stelle überhaupt
-  Natives gerufen werden können.
-- [VI-Patch](https://github.com/ZiZc3/VI-Patch) von ZiZc3 und Mitwirkenden: die gemeinsame
-  Speicherkarte `src/caves.map`, aus der hervorgeht, wem die Bytes gehören, in denen dieser Mod
-  sitzt.
+- [GTA6-Remote-Engine-Start](https://github.com/Diner0l/GTA6-Remote-Engine-Start) by Diner0l:
+  that is where the millisecond counter `0xEB99610` was found, with which the run-on is now a real
+  second instead of an estimated one. It also has the pad state (`0xE463660`) and the note
+  that the game's lock is **recursive** — which explains why natives can be called
+  at this spot at all.
+- [VI-Patch](https://github.com/ZiZc3/VI-Patch) by ZiZc3 and contributors: the shared
+  memory map `src/caves.map`, which shows who owns the bytes in which this mod
+  sits.
 
 
 
-Zweigeteilt, aus einem technischen Grund:
+Split in two, for a technical reason:
 
-- **MIT** für `payload/asm/blinker.S` und `payload/asm/messer.S` — siehe [LICENSE.MIT](LICENSE.MIT).
-- **GPL-3.0-or-later** für das übrige Payload — siehe [LICENSE](LICENSE). Es bindet
-  `<ps5/kernel.h>` aus dem [ps5-payload-dev-SDK](https://github.com/ps5-payload-dev/sdk) ein,
-  das unter GPL-3 steht und keine Linking-Ausnahme gibt. Diese Lizenz ist also nicht gewählt,
-  sondern geerbt.
+- **MIT** for `payload/asm/blinker.S` and `payload/asm/messer.S` — see [LICENSE.MIT](LICENSE.MIT).
+- **GPL-3.0-or-later** for the rest of the payload — see [LICENSE](LICENSE). It includes
+  `<ps5/kernel.h>` from the [ps5-payload-dev SDK](https://github.com/ps5-payload-dev/sdk),
+  which is under GPL-3 and gives no linking exception. This license is therefore not chosen,
+  but inherited.

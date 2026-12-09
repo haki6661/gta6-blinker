@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Baut beide Payloads im WSL mit dem ps5-payload-dev SDK. Laedt nichts auf die Konsole.
+# Builds both payloads in WSL with the ps5-payload-dev SDK. Loads nothing onto the console.
 set -euo pipefail
 export PS5_PAYLOAD_SDK="$HOME/ps5/sdk/ps5-payload-sdk"
 if [ -z "${LLVM_CONFIG:-}" ]; then

@@ -9,8 +9,9 @@
  *   1. What is at the hook site right now, and what does the call point to?
  *   2. Is the memory the mod uses really free - and does it stay that way?
  *
- * Question 2 cannot be answered with a single look: a 0 there does not mean the game never
- * uses the spot. So it reads several times and reports whether anything changed.
+ * Question 2 cannot be answered with a single look: if a 0 is there, the game may still
+ * use the spot now and then. So it reads several times and reports
+ * whether anything has changed.
  *
  * This payload includes only gemein.h, and there is no write function there. So it cannot
  * modify the game, not even by accident. Reading goes through the kernel and does not hook

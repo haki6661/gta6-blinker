@@ -10,7 +10,7 @@ CFLAGS := -std=gnu11 -Wall -Wextra -O2
 all: $(ELF) $(LESER)
 $(ELF): main.c gemein.h blinker.h messer.h
 	$(CC) $(CFLAGS) -o $@ main.c
-# Der Leser bindet nur gemein.h ein und hat damit keine Schreibfunktion.
+# The reader includes only gemein.h and therefore has no write function.
 $(LESER): leser.c gemein.h
 	$(CC) $(CFLAGS) -o $@ leser.c
 clean:
