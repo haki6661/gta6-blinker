@@ -10,8 +10,9 @@ NAVI   := gta6-blinker-navi.elf
 FAHRZ  := gta6-blinker-fahrzeug.elf
 LEUCHT := gta6-blinker-leuchten.elf
 ENTSP  := gta6-blinker-entsperren.elf
+HEBEL  := gta6-blinker-hebel.elf
 CFLAGS := -std=gnu11 -Wall -Wextra -O2
-all: $(ELF) $(LESER) $(NAVI) $(FAHRZ) $(LEUCHT) $(ENTSP)
+all: $(ELF) $(LESER) $(NAVI) $(FAHRZ) $(LEUCHT) $(ENTSP) $(HEBEL)
 $(ELF): main.c gemein.h blinker.h messer.h
 	$(CC) $(CFLAGS) -o $@ main.c
 # The reader includes only gemein.h and therefore has no write function.
@@ -29,5 +30,8 @@ $(LEUCHT): leuchten.c gemein.h
 # TEST, writes one byte into the game: lifts the block on the indicators and watches.
 $(ENTSP): entsperren.c gemein.h
 	$(CC) $(CFLAGS) -o $@ entsperren.c
+# The stalk watch logs every change of the two indicators for 90 s: gemein.h only, read only.
+$(HEBEL): hebel.c gemein.h
+	$(CC) $(CFLAGS) -o $@ hebel.c
 clean:
-	rm -f $(ELF) $(LESER) $(NAVI) $(FAHRZ) $(LEUCHT) $(ENTSP)
+	rm -f $(ELF) $(LESER) $(NAVI) $(FAHRZ) $(LEUCHT) $(ENTSP) $(HEBEL)

@@ -56,7 +56,10 @@ _Static_assert(BLINKER_TAKT + 4 <= ZUSTAND_VON + ZUSTAND_LEN, "the tick counter 
  * indicator block has no protection against concurrent entry, and whether it needs one
  * depends on exactly this number. */
 static int g_messen = 0;
-static const uint8_t *g_code = BLINKER_CODE;
+/* The block as this run installs it: BLINKER_CODE, with the two light numbers of the running
+ * game written into the instruction that lifts the block on the indicators (see masken_pruefen). */
+static uint8_t g_blinker[sizeof(BLINKER_CODE)];
+static const uint8_t *g_code = g_blinker;
 static size_t g_code_len = sizeof(BLINKER_CODE);
 
 #define PROZENT_FILE OUT_DIR "/percent"
@@ -133,7 +136,8 @@ static int welcher_block(pid_t pid)
 {
     uint8_t blk[sizeof(BLINKER_CODE)];
     if (rd(pid, BLINKER_ADDR, blk, sizeof(blk)) != 0) return -1;
-    if (memcmp(blk, BLINKER_CODE, sizeof(blk)) == 0) return 0;
+    if (memcmp(blk, g_blinker, sizeof(blk)) == 0) return 0;
+    if (memcmp(blk, BLINKER_CODE, sizeof(blk)) == 0) return 0;   /* as built, from another run */
     int rest_leer = 1;
     for (size_t i = sizeof(MESSER_CODE); i < sizeof(blk); ++i) if (blk[i]) rest_leer = 0;
     if (rest_leer && memcmp(blk, MESSER_CODE, sizeof(MESSER_CODE)) == 0) return 1;
@@ -375,9 +379,66 @@ static unsigned prozent_lesen(void)
     return p;
 }
 
+/* The block clears two bits in the game's mask of blocked lights, and which two is the game's
+ * business: it numbers its lights in a table of its own. They were 14 (right) and 15 (left) on
+ * 08.12. and on 10.12.2026, and that is what the block is built with - but nothing says they
+ * must be. So the numbers are looked up in the running game, by reading, and written into the
+ * instruction if they differ. The XML build cannot do this and relies on the two numbers.
+ * Returns 0, or -1 when the block must not be installed. */
+#define LEUCHTE_LINKS  0x0A259478ULL   /* the two names the indicator function itself passes on */
+#define LEUCHTE_RECHTS 0x0A25947CULL
+#define LEUCHTEN_ANZ   0x0D056528ULL   /* the table of the light switch: groups, then the data */
+#define LEUCHTEN_TAB   0x0D056530ULL
+
+static int leuchten_nummer(pid_t pid, uint32_t name)
+{
+    uint32_t gruppen = 0; uint64_t daten = 0;
+    if (rd(pid, LEUCHTEN_ANZ, &gruppen, 4) != 0 || rd(pid, LEUCHTEN_TAB, &daten, 8) != 0) return -1;
+    for (uint32_t g = 0; g < gruppen && g < 64; ++g) {
+        uint8_t grp[0x90];
+        if (rd(pid, daten + g * 0x90ULL, grp, sizeof(grp)) != 0) return -1;
+        for (int k = 0; k < 16; ++k) {
+            uint32_t n, nr;
+            memcpy(&n, grp + 0x10 + 8 * k, 4);
+            memcpy(&nr, grp + 0x14 + 8 * k, 4);
+            if (grp[k] == (name & 0x7F) && n == name) return (int)nr;
+        }
+    }
+    return -1;
+}
+
+static int masken_pruefen(pid_t pid)
+{
+    static const uint8_t befehl[] = { 0xF0, 0x48, 0x81, 0x60, 0x28 };   /* lock and qword [rax+0x28], imm32 */
+    size_t ort = 0; int treffer = 0;
+    for (size_t i = 0; i + sizeof(befehl) + 4 <= sizeof(g_blinker); ++i)
+        if (memcmp(g_blinker + i, befehl, sizeof(befehl)) == 0) { ort = i + sizeof(befehl); ++treffer; }
+    if (treffer != 1) { out("Light numbers: the instruction is in the block %d times - block left as built", treffer); return 0; }
+
+    uint32_t links = 0, rechts = 0;
+    rd(pid, LEUCHTE_LINKS, &links, 4);
+    rd(pid, LEUCHTE_RECHTS, &rechts, 4);
+    const int nl = leuchten_nummer(pid, links), nr = leuchten_nummer(pid, rechts);
+    if (nl < 0 || nr < 0) {
+        out("Light numbers: not found in the game's table (left %d, right %d) - block left as built", nl, nr);
+        return 0;
+    }
+    if (nl > 30 || nr > 30) {
+        out("Light numbers: left %d, right %d do not fit the instruction", nl, nr);
+        return -1;
+    }
+    uint32_t ist; memcpy(&ist, g_blinker + ort, 4);
+    const uint32_t soll = ~((1u << nl) | (1u << nr));
+    if (ist == soll) { out("Light numbers: left %d, right %d - as the block is built", nl, nr); return 0; }
+    memcpy(g_blinker + ort, &soll, 4);
+    out("Light numbers: left %d, right %d - NOT the 15 and 14 the block is built with, mask adapted to %08x", nl, nr, soll);
+    return 0;
+}
+
 int main(void)
 {
     char msg[200] = "";
+    memcpy(g_blinker, BLINKER_CODE, sizeof(g_blinker));
     mkdir(OUT_DIR, 0777);
     g_log = fopen(OUT_LOG, "a");
     out("--- gta6-blinker started ---");
@@ -390,6 +451,7 @@ int main(void)
 
     const pid_t pid = spiel_holen("Indicators");
     if (!pid) return 1;
+    if (masken_pruefen(pid) != 0) { notify("Indicators: light numbers do not fit, not installed"); return 1; }
 
     /* Loading once switches on, loading again switches off. */
     uint8_t site[5]; uint64_t ziel = 0;
@@ -409,7 +471,7 @@ int main(void)
             out("The game contains %s - this run follows that",
                 drin ? "the measuring build" : "the indicator");
             g_messen = drin;
-            g_code = drin ? MESSER_CODE : BLINKER_CODE;
+            g_code = drin ? MESSER_CODE : g_blinker;
             g_code_len = drin ? sizeof(MESSER_CODE) : sizeof(BLINKER_CODE);
         }
         if (g_messen) mess_bericht(pid);
