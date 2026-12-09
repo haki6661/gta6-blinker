@@ -12,6 +12,14 @@
  */
 #define OUT_LOG OUT_DIR "/hebel.log"
 #include "gemein.h"
+#include <time.h>
+
+static double jetzt(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + ts.tv_nsec / 1e9;
+}
 
 #define SPIELER  0x0E0DBCB0ULL
 #define H_LINKS  0xE91D4563u
@@ -38,7 +46,7 @@ int main(void)
 {
     mkdir(OUT_DIR, 0777);
     g_log = fopen(OUT_LOG, "a");
-    out("--- stalk watch started (read only): 90 s at 50 ms ---");
+    out("--- stalk watch started (read only): 90 s, about 20 readings a second ---");
     const pid_t pid = spiel_holen("Stalk watch");
     if (!pid) return 1;
 
@@ -65,18 +73,19 @@ int main(void)
         (unsigned long long)fzg, (unsigned long long)obj);
 
     uint32_t alt = ~0u; int zeilen = 0;
-    for (int i = 0; i < 1800; ++i) {
+    const double t0 = jetzt();
+    while (jetzt() - t0 < 90.0) {
         const uint64_t z = q(pid, obj + 0x20), m = q(pid, obj + 0x28);
         const unsigned ql = e_l ? b(pid, e_l + 0x25) & 0xF : 0xF, qr = e_r ? b(pid, e_r + 0x25) & 0xF : 0xF;
         const unsigned st = d(pid, STAND) & 3;
         const uint32_t bild = (uint32_t)((z >> 14) & 3) | (uint32_t)(((m >> 14) & 3) << 2) | (ql << 4) | (qr << 8) | (st << 12);
         if (bild != alt && zeilen < 400) {
-            out("  %5.2f s  left %d/%d/%u  right %d/%d/%u  mod %u", i * 0.05, (int)((z >> 15) & 1), (int)((m >> 15) & 1), ql,
+            out("  %5.2f s  left %d/%d/%u  right %d/%d/%u  mod %u", jetzt() - t0, (int)((z >> 15) & 1), (int)((m >> 15) & 1), ql,
                 (int)((z >> 14) & 1), (int)((m >> 14) & 1), qr, st);
             ++zeilen;
         }
         alt = bild;
-        usleep(50000);
+        usleep(40000);
     }
     out("watch ended after %d lines", zeilen);
     return 0;

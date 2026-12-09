@@ -273,6 +273,12 @@ light object +0x20   u64 state: one bit per light, 14 right indicator, 15 left, 
 
 `gta6-blinker-leuchten.elf` reads all of this for the car you sit in and writes nothing.
 
+Which bit belongs to which indicator is the game's numbering, kept in a table of the switch
+(`0xD056528` number of groups, `0xD056530` the groups, 0x90 bytes each: 16 one-byte keys, then
+16 pairs of name and number). The payload looks the two names up there when it installs -
+the names the indicator function itself passes on, at `0xA259478` (left) and `0xA25947C`
+(right) - and writes the resulting mask into the `lock and`. Found so far: 15 and 14.
+
 ### Hooking in
 
 Hooking happens in the **script tick**: the game function "player character" (`0x707C1D0`) calls
@@ -475,12 +481,18 @@ actually build in is under **MIT**:
 
 ## What is still missing
 
-**Who sets the block, and the two light numbers.** The block on the indicators was seen to come
-back by itself within two seconds of being cleared, set by something the game calls source 3;
-the indicator stalk fits, nobody has measured it. The mod clears bits 14 and 15 of the mask, the
-numbers the game gave the two indicators on 08.12. and on 10.12.2026 - that they are the same
-after every start is an assumption. `gta6-blinker-leuchten.elf` prints them ("light numbers").
-Whether signalling by hand still behaves as before in a car the mod has unblocked is not checked.
+**Who sets the block.** The block on the indicators was seen to come back by itself within two
+seconds of being cleared, set by something the game calls source 3; the indicator stalk fits,
+nobody has measured it. Nor whether signalling by hand still behaves as before in a car the mod
+has unblocked. `gta6-blinker-hebel.elf` is made for exactly this: it reads only, and for 90
+seconds logs every change of the two indicators of the car you sit in - on, blocked, and who
+switched last - to `/data/gta6-blinker/hebel.log`. Use the stalk while it runs.
+
+**The two light numbers, in the XML patch.** The mod clears two bits of the game's mask, one per
+indicator, and which two is the game's numbering: 14 (right) and 15 (left) on 08.12. and on
+10.12.2026. Since the build after v1.2.2 the payload no longer relies on that - it looks both
+numbers up in the running game when it installs, logs them ("Light numbers: ...") and adapts
+its instruction if they differ. The XML patch cannot look anything up and carries 14 and 15.
 
 **The XML patch has not run on a console.** The payload has, on 09.12.2026: installed and
 removed at the current addresses, the fraction measured over ten turns (0.75 to 0.82 of the
