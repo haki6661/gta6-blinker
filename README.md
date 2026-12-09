@@ -14,39 +14,93 @@ allein, bis GTA 6 beendet wird.
 |---|---|
 | Spielversion | **01.002.001** — alle Adressen stehen fest, andere Versionen gehen nicht |
 | Konsole | PS5 mit Jailbreak und `elfldr` (Port 9021) |
-| Stand | 08.12.2026 — **im Fahrbetrieb erprobt**, beide Seiten richtig |
+| Stand | 09.12.2026 — **im Fahrbetrieb erprobt**, beide Seiten richtig, läuft allein ohne weiteres Payload |
 
-## Bauen
+## Installation
 
-Mit dem [ps5-payload-dev SDK](https://github.com/ps5-payload-dev/sdk):
+Du brauchst nur die fertige Datei `gta6-blinker.elf` aus den
+[Releases](../../releases) — nichts zu bauen, nichts zu installieren.
+
+**Voraussetzungen**
+
+| | |
+|---|---|
+| Konsole | PS5 mit Jailbreak und laufendem `elfldr` (hört auf Port **9021**). Erprobt auf Firmware 9.60 |
+| Spiel | GTA 6 in Version **01.002.001**. Alle Adressen stehen fest — **andere Versionen gehen nicht** und sollten gar nicht erst probiert werden |
+| Sonstiges | Ein Rechner oder Handy im selben Netz, von dem aus du eine Datei an die PS5 schicken kannst |
+
+**Schritt für Schritt**
+
+1. **Spielstand speichern.** Der Mod schreibt in ein laufendes Spiel. Beim ersten Versuch
+   gehört das dazu.
+2. `gta6-blinker.elf` herunterladen.
+3. **GTA 6 starten und ins Spiel gehen** — nicht im Menü stehen bleiben. Dann **zwei Minuten
+   warten**: ein frisch gestartetes GTA 6 wird absichtlich erst nach 120 Sekunden angefasst,
+   weil zu frühes Lesen es in Vorversuchen zuverlässig zum Absturz gebracht hat.
+4. **Die Datei an die PS5 schicken**, Port 9021. Der kürzeste Weg, auf jedem Rechner mit
+   `netcat`:
+
+   ```bash
+   nc <PS5-IP> 9021 < gta6-blinker.elf
+   ```
+
+   Genauso gut geht jedes andere Werkzeug, das Payloads an den `elfldr` schickt — ein
+   Payload-Sender auf dem Handy, der PS5 Payload Manager, oder die PS5Upload-Engine:
+
+   ```bash
+   curl -s -X POST "http://<Server-IP>:19113/api/payload/send?host=<PS5-IP>&port=9021"      --data-binary "@gta6-blinker.elf" -H "Content-Type: application/octet-stream"
+   ```
+
+5. **Auf die Meldung achten.** Die Konsole zeigt kurz „Blinker an, ab 110 m". Ab jetzt
+   blinkt es.
+6. **Fahren.** Ein Navi-Ziel setzen und losfahren. Rund 110 Meter vor dem Abbiegen setzt der
+   Blinker auf der Seite, die das Navi ansagt.
+
+**Ausschalten:** dieselbe Datei **noch einmal** schicken. Die Konsole meldet „Blinker aus".
+Ein drittes Mal schaltet wieder ein.
+
+**Nach dem Beenden von GTA 6 ist der Mod weg.** Das Spiel selbst wird nicht verändert, auf der
+Konsole bleibt nichts dauerhaft liegen, und ein Spielstand kann durch den Mod nicht kaputtgehen.
+
+### Was du vorher wissen solltest
+
+- **Nicht zusammen mit anderen Mods laden, die sich an derselben Stelle einhängen.** Der Blinker
+  hängt sich in den Skript-Takt bei `0x707C1FB` ein. Dort hängen auch der VI-Patch, der
+  LeonidaLoader und das `ncall` von gta6-phone. Zwei davon gleichzeitig überschreiben sich
+  gegenseitig und zerlegen das Spiel.
+- **Nur Einzelspieler.** In GTA Online hat so ein Eingriff nichts zu suchen.
+- **Keine Garantie.** Code in ein laufendes Spiel zu schreiben kann es zum Absturz bringen. Bei
+  diesem Mod hält es, aber die Verantwortung liegt bei dir.
+
+### Einstellungen
+
+| | |
+|---|---|
+| Schwelle | Steht in `/data/gta6-blinker/meter` eine Zahl, gilt sie als Entfernung in Metern, ab der geblinkt wird. Ohne Datei: 110 m — das Navi kündigt bei 130 bis 145 m an, es wird also fast so früh geblinkt, wie das Spiel die Anweisung zeigt. Eine **0** schaltet immer aus |
+| Protokoll | `/data/gta6-blinker/blinker.log` — dort steht, was beim Ein- und Aushängen passiert ist |
+
+### Wenn es nicht blinkt
+
+| Beobachtung | Woran es liegt |
+|---|---|
+| Keine Meldung auf der Konsole | Der `elfldr` läuft nicht oder hört auf einem anderen Port |
+| Meldung „GTA 6 läuft nicht" | Das Spiel war nicht offen. Das Payload wartet bis zu zehn Minuten darauf |
+| Meldung kommt, aber es blinkt nie | Fast sicher die falsche Spielversion. Prüfe, dass es **01.002.001** ist |
+| Es blinkt einmal und dann nicht mehr | Ein anderer Mod hat sich über dieselbe Stelle gelegt |
+| Das Spiel stürzt ab | Ein zweiter Mod an derselben Stelle, oder zu früh geladen (die zwei Minuten abwarten) |
+
+## Selbst bauen
+
+Nur nötig, wenn du etwas ändern willst. Mit dem
+[ps5-payload-dev SDK](https://github.com/ps5-payload-dev/sdk):
 
 ```bash
 bash payload/build_wsl.sh
 ```
 
 Das Skript baut zuerst mit `tools/asm.sh` den Spiel-Code aus [`payload/asm/blinker.S`](payload/asm/blinker.S)
-nach `payload/blinker.h` und danach das Payload.
-
-## Laden
-
-GTA 6 starten, ins Spiel gehen, dann das Payload an den `elfldr` schicken — zum Beispiel über
-die PS5Upload-Engine:
-
-```bash
-curl -s -X POST "http://<Server-IP>:19113/api/payload/send?host=<PS5-IP>&port=9021" \
-  --data-binary "@payload/gta6-blinker.elf" -H "Content-Type: application/octet-stream"
-```
-
-**Einmal laden schaltet ein, noch einmal laden schaltet aus.** Die Konsole meldet, was passiert ist
-(„Blinker an, ab 110 m" bzw. „Blinker aus"). Läuft GTA 6 noch nicht, wartet das Payload bis zu zehn
-Minuten darauf.
-
-| | |
-|---|---|
-| Schwelle | Steht in `/data/gta6-blinker/meter` eine Zahl, gilt sie als Entfernung in Metern, ab der geblinkt wird. Ohne Datei: 110 m — das Navi kündigt bei 130 bis 145 m an, es wird also fast so früh geblinkt, wie das Spiel die Anweisung zeigt. Eine **0** schaltet immer aus |
-| Protokoll | `/data/gta6-blinker/blinker.log` |
-| Schonfrist | Ein frisch gestartetes GTA 6 wird erst nach 120 s angefasst — zu frühes Lesen hat das Spiel in Vorversuchen reproduzierbar abstürzen lassen |
-| Beenden des Spiels | Der Mod ist danach weg, das Spiel ist nicht verändert. Nichts wird auf der Konsole dauerhaft gespeichert |
+nach `payload/blinker.h` und danach das Payload. Heraus kommen `payload/gta6-blinker.elf` und
+der Leser `payload/gta6-blinker-leser.elf`.
 
 ## Wie es arbeitet
 
