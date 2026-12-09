@@ -9,8 +9,9 @@
  *
  * Loading once switches on, loading again switches off.
  *
- * If /data/gta6-blinker/meter contains a number, it is the distance in meters from which the
- * indicator blinks (default 110). 0 switches off.
+ * If /data/gta6-blinker/percent contains a number, it is the fraction of the announcement
+ * distance at which the indicator comes on (default 80). 0 switches off. Deliberately not a
+ * number of metres: that would be wrong in a game set to feet and miles.
  */
 #define OUT_LOG OUT_DIR "/blinker.log"
 #include "gemein.h"
@@ -26,11 +27,14 @@ _Static_assert(sizeof(MESSER_CODE) <= sizeof(BLINKER_CODE), "measuring block mus
 _Static_assert(BLINKER_ADDR + sizeof(BLINKER_CODE) <= CODE_SEITE + CODE_SEITE_LEN,
                "block no longer fits in the page that is made executable");
 _Static_assert(BLINKER_ADDR == CAVE_VON, "the block must start at our text reservation");
-_Static_assert(BLINKER_ADDR + sizeof(BLINKER_CODE) <= MY_CAVE,
-               "block and chain cave overlap");
-_Static_assert(MY_CAVE + MY_CAVE_LEN <= CAVE_BIS, "the chain cave leaves our reservation");
+_Static_assert(BLINKER_ADDR + sizeof(BLINKER_CODE) <= CAVE_BIS,
+               "the block leaves our text reservation");
+_Static_assert(MY_CAVE >= CAVE2_VON && MY_CAVE + MY_CAVE_LEN <= CAVE2_BIS,
+               "the chain cave leaves its own gap");
+_Static_assert(MY_CAVE >= CODE_SEITE && MY_CAVE + MY_CAVE_LEN <= CODE_SEITE + CODE_SEITE_LEN,
+               "the chain cave is outside the page that is made executable");
 _Static_assert(BLINKER_DATEN == ZUSTAND_VON, "the state must lie in our bss reservation");
-_Static_assert(BLINKER_DATEN + 16 <= ZUSTAND_VON + ZUSTAND_LEN, "the state does not fit");
+_Static_assert(BLINKER_DATEN + 20 <= ZUSTAND_VON + ZUSTAND_LEN, "the state does not fit");
 _Static_assert(BLINKER_SPERRE >= ZUSTAND_VON && BLINKER_SPERRE < ZUSTAND_VON + ZUSTAND_LEN,
                "the lock must not overwrite the chain cave");
 _Static_assert(BLINKER_SPERRE % 4 == 0, "the lock must be aligned");
@@ -47,9 +51,9 @@ static int g_messen = 0;
 static const uint8_t *g_code = BLINKER_CODE;
 static size_t g_code_len = sizeof(BLINKER_CODE);
 
-#define METER_FILE OUT_DIR "/meter"
+#define PROZENT_FILE OUT_DIR "/percent"
 #define MESS_FILE OUT_DIR "/measure"     /* present -> measuring build instead of indicator */
-#define SCHWELLE_STD 110.0f
+#define PROZENT_STD 80u
 /* Run-on in ticks of the script tick: this long the indicator stays on after the instruction.
  * The distance drops to 0 already at the junction, without run-on it would go off there instead
  * of running during the turn. Measured on 08.12.2026 via BLINKER_TAKT: the site
@@ -160,7 +164,7 @@ static void mess_bericht(pid_t pid)
 }
 
 /* Checks everything read-only, then writes the code first and the call last. */
-static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
+static int einhaengen(pid_t pid, uint32_t abzug, char *msg, size_t mlen)
 {
     uint8_t site[5], cave[0x20], code[MY_CAVE_LEN] = {0}, blk[sizeof(BLINKER_CODE)];
     const size_t clen = g_code_len;     /* length of the block to be installed */
@@ -236,11 +240,12 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
     }
 
     /* Data first, then the code: that way the block never starts with undefined values. */
-    uint8_t daten[16] = {0};
+    uint8_t daten[20] = {0};
     if (!g_messen) {
         const uint32_t nachlauf = NACHLAUF_STD;
-        memcpy(daten, &schwelle, 4);
+        memcpy(daten, &abzug, 4);
         memcpy(daten + 8, &nachlauf, 4);
+        /* +0x10 stays 0: no instruction has been announced yet. */
     }
     /* The lock must be 0, otherwise the block never starts. It lies outside the
      * 16 bytes of data, so it is zeroed separately. */
@@ -255,7 +260,7 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
     }
     if (ziel == MY_CAVE) {
         snprintf(msg, mlen, g_messen ? "already in the game, counters zeroed"
-                                     : "already in the game, threshold set anew");
+                                     : "already in the game, fraction set anew");
         return 0;
     }
     if (wr_checked(pid, MY_CAVE, code, MY_CAVE_LEN, "Chain cave") != 0) {
@@ -332,16 +337,31 @@ static int aushaengen(pid_t pid, char *msg, size_t mlen)
     return rc;
 }
 
-static float schwelle_lesen(void)
+/* The fraction, as the amount the block takes off the float's bit pattern. For positive floats
+ * that pattern is a piecewise linear approximation of the logarithm, so the difference between
+ * the bits of 100 and the bits of the percentage is log2(100/percent) in the block's own units.
+ * No math library needed, and exact wherever the ratio is a power of two: 50 percent gives
+ * exactly a half. Deliberately not a distance - a distance would be wrong in an imperial game. */
+static uint32_t abzug_aus_prozent(unsigned p)
 {
-    FILE *f = fopen(METER_FILE, "r");
-    float m = SCHWELLE_STD;
-    if (!f) return m;
-    if (fscanf(f, "%f", &m) != 1) m = SCHWELLE_STD;
+    if (p == 0u) return 0u;              /* 0 means off, and the block tests exactly that */
+    if (p >= 100u) return 1u;            /* as early as possible, but never the off value */
+    const float hundert = 100.0f, teil = (float)p;
+    uint32_t a = 0, b = 0;
+    memcpy(&a, &hundert, 4);
+    memcpy(&b, &teil, 4);
+    return a - b;
+}
+
+static unsigned prozent_lesen(void)
+{
+    FILE *f = fopen(PROZENT_FILE, "r");
+    unsigned p = PROZENT_STD;
+    if (!f) return p;
+    if (fscanf(f, "%u", &p) != 1) p = PROZENT_STD;
     fclose(f);
-    if (m < 0.0f) m = 0.0f;
-    if (m > 2000.0f) m = 2000.0f;
-    return m;
+    if (p > 100u) p = 100u;
+    return p;
 }
 
 int main(void)
@@ -365,7 +385,8 @@ int main(void)
     const int sr = site_read(pid, site, &ziel);
     if (sr != 0) { notify("Indicators: call site not readable"); return 1; }
 
-    const float schwelle = schwelle_lesen();
+    const unsigned prozent = prozent_lesen();
+    const uint32_t abzug = abzug_aus_prozent(prozent);
 
     /* If something of ours is already in the game, memory decides what it is. */
     if (ziel == MY_CAVE) {
@@ -382,19 +403,19 @@ int main(void)
         }
         if (g_messen) mess_bericht(pid);
     }
-    if (ziel == MY_CAVE && schwelle > 0.0f) {
+    if (ziel == MY_CAVE && abzug != 0) {
         const int rc = aushaengen(pid, msg, sizeof(msg));
         out("off: %s", msg);
         notify(rc == 0 ? (g_messen ? "Measuring block off" : "Indicators off") : "Indicators: %s", msg);
         return rc == 0 ? 0 : 1;
     }
-    if (schwelle <= 0.0f) {
+    if (abzug == 0) {
         const int rc = aushaengen(pid, msg, sizeof(msg));
-        out("off (threshold 0): %s", msg);
-        notify(rc == 0 ? "Indicators off (0 in meter)" : "Indicators: %s", msg);
+        out("off (0 percent): %s", msg);
+        notify(rc == 0 ? "Indicators off (0 in percent)" : "Indicators: %s", msg);
         return rc == 0 ? 0 : 1;
     }
-    const int rc = einhaengen(pid, schwelle, msg, sizeof(msg));
+    const int rc = einhaengen(pid, abzug, msg, sizeof(msg));
     out("on: %s", msg);
     if (rc == 0) {
         int32_t kennung = 0; float dist = 0.0f;
@@ -402,7 +423,7 @@ int main(void)
         rd(pid, NAVI_DIST, &dist, 4);
         out("Navigation now: id %d, distance %.2f m", (int)kennung, (double)dist);
         if (g_messen) notify("Measuring block on - calls nothing, only counts the threads");
-        else notify("Indicators on, from %.0f m", (double)schwelle);
+        else notify("Indicators on, from %u%% of the announced distance", prozent);
     } else {
         notify("Indicators: %s", msg);
     }

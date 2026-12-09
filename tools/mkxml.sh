@@ -10,10 +10,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 BLOCK=0x936A940          # our text reservation, 0x8F6A940 + image base
-CAVE=0x936AB40           # the chain cave in the tail of the same reservation
+CAVE=0x936AFE0           # the chain cave, in a gap of its own between two other mods
 SITE=0x707C1FB           # the call of the lock function in the script tick
 LOCKFN=0x401050          # the lock function: where the call pointed originally
-SCHWELLE=0x42DC0000      # 110.0f as bits
+# The fraction at which the indicator comes on, as the amount the block takes off the float's
+# bit pattern - see abzug_aus_prozent() in payload/main.c. 0x280000 is the difference between
+# the bits of 100.0f and 80.0f, so: 80 percent of the distance at which the turn was announced.
+# Not a number of metres on purpose, so the patch is right in metric and imperial games alike.
+ABZUG=0x280000
 NACHLAUF=1000            # run-on in milliseconds of game time
 
 bytes() {                # bytes <asm file> <address> [SYMBOL=value ...] -> hex on stdout
@@ -29,7 +33,7 @@ bytes() {                # bytes <asm file> <address> [SYMBOL=value ...] -> hex 
 }
 
 B=$(bytes blinker.S "$BLOCK" DATEN=0xEBC5520 TAKT=0xEBC5534 SPERRE=0xEBC5530 \
-          FEST=1 VOR_SCHWELLE="$SCHWELLE" VOR_NACHLAUF="$NACHLAUF")
+          FEST=1 VOR_ABZUG="$ABZUG" VOR_NACHLAUF="$NACHLAUF")
 C=$(bytes cave.S "$CAVE" BLOCK="$BLOCK" LOCKFN="$LOCKFN")
 S=$(bytes site.S "$SITE" CAVE="$CAVE")
 
@@ -39,7 +43,7 @@ S=$(bytes site.S "$SITE" CAVE="$CAVE")
 [ $(( BLOCK + ${#B} / 2 )) -le $(( CAVE )) ] \
   || { echo "block of $(( ${#B} / 2 )) bytes runs into the chain cave" >&2; exit 1; }
 
-NOTE="When the navigation announces a turn, the car's own indicator comes on, about 110 m ahead, and goes off again one second after the instruction is gone. Set by the game's own function, so it blinks, ticks and cancels like it does for traffic. Single player only. Do not enable together with mods that use the same free code space: ViceTuner, LPZ Framegen, vice-mod-menu-ps5, rawaim or GTA VI TR."
+NOTE="When the navigation announces a turn, the car's own indicator comes on once four fifths of the way to it have been covered, and goes off again one second after the instruction is gone. Set by the game's own function, so it blinks, ticks and cancels like it does for traffic. Single player only. Do not enable together with mods that use the same free code space: ViceTuner, LPZ Framegen, vice-mod-menu-ps5, rawaim or GTA VI TR."
 
 block() {
   printf '  <Metadata Title="Grand Theft Auto VI" Name="Indicator follows the navigation" Note="%s" Author="Henk" PatchVer="1.0" AppVer="01.002.001" AppElf="eboot.bin">\n' "$NOTE"

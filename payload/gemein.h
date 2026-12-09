@@ -55,16 +55,21 @@ _Static_assert((HOOK_SITE + 1) % 4 == 0, "the rel32 of the call site must lie at
  * mod here, so a later patch can be registered in that map.
  *
  *   text gap 0x8F6A940..0x8F6AB60  544 bytes - block (504) + chain cave (10)
- *   bss  gap 0xE7C5518..0xE7C5600  232 bytes - our 24 bytes of state at 0xE7C5520
+ *   bss  gap 0xE7C5518..0xE7C5600  232 bytes - our 32 bytes of state at 0xE7C5520
  *
  * Still unavoidable here, as for every mod in this area: ViceTuner, LPZ Framegen,
  * vice-mod-menu-ps5, rawaim and GTA VI TR claim large parts of the text tail wholesale. */
 #define CAVE_VON    (IMG_BASE + 0x8F6A940ULL) /* start of our text reservation */
 #define CAVE_BIS    (IMG_BASE + 0x8F6AB60ULL) /* first byte that is not ours any more */
-#define MY_CAVE     (IMG_BASE + 0x8F6AB40ULL) /* our chain cave, 10 bytes, in the tail of it */
+/* The chain cave sits in a gap of its own, between "Custom radio" and "Freecam" in the shared
+ * map, so the block can have all 544 bytes of the reservation above. Both lie in the same
+ * 16 KiB page, so one mprotect still covers them. */
+#define CAVE2_VON   (IMG_BASE + 0x8F6AFE0ULL)
+#define CAVE2_BIS   (IMG_BASE + 0x8F6B000ULL)
+#define MY_CAVE     CAVE2_VON                 /* our chain cave, 10 bytes */
 #define MY_CAVE_LEN 0x0A
 #define ZUSTAND_VON (IMG_BASE + 0x0E7C5520ULL) /* our 24 bytes of state in the bss padding */
-#define ZUSTAND_LEN 0x18
+#define ZUSTAND_LEN 0x20
 /* The block has to be executable. It is .text, so it already is; the mod nevertheless sets the
  * page, because until 09.12.2026 it relied on another payload having done so. */
 #define CODE_SEITE     (CAVE_VON & ~0x3FFFULL)

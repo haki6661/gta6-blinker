@@ -23,7 +23,7 @@ on its own until GTA 6 is closed.
 | | What it is | Best when |
 |---|---|---|
 | **XML patch** | `PPSA38500_gta6_blinker.xml`, applied by a patch loader at game start | You already use a patch loader such as ps-patch-system. **Recommended:** nothing is written into a running game, so the whole class of crashes that way cannot happen, it survives every game start, and you turn it on and off in the patch list |
-| **Payload** | `gta6-blinker.elf`, sent to the running game | You have no patch loader, or you want to change the threshold through a settings file |
+| **Payload** | `gta6-blinker.elf`, sent to the running game | You have no patch loader, or you want to change the fraction through a settings file |
 
 Both are in the [Releases](../../releases) and both contain the same block of code.
 
@@ -42,8 +42,8 @@ The patch declares `AppVer="01.002.001"`, which a patch loader matches against t
 matches; if your copy reports a different version, the loader will skip the patch, and the
 addresses would be wrong for it anyway.
 
-The threshold is fixed at 110 m in the patch and the run-on at one second; a patch cannot read a
-settings file. There is no log either. If you want to change the values, build it yourself with
+The fraction is fixed at 80 percent in the patch and the run-on at one second; a patch cannot
+read a settings file. There is no log either. If you want to change the values, build it yourself with
 `tools/mkxml.sh` — the two numbers are at the top of that script.
 
 ### The payload
@@ -78,9 +78,10 @@ settings file. There is no log either. If you want to change the values, build i
    curl -s -X POST "http://<Server-IP>:19113/api/payload/send?host=<PS5-IP>&port=9021"      --data-binary "@gta6-blinker.elf" -H "Content-Type: application/octet-stream"
    ```
 
-5. **Watch for the notification.** The console briefly shows "Indicators on, from 110 m". From now
+5. **Watch for the notification.** The console briefly shows "Indicators on, from 80% of the announced
+   distance". From now
    on it blinks.
-6. **Drive.** Set a navigation destination and set off. About 110 meters before the turn the
+6. **Drive.** Set a navigation destination and set off. Once four fifths of the way to the turn are behind you, the
    indicator is set on the side the navigation announces.
 
 **Switching off:** send the same file **once more**. The console reports "Indicators off".
@@ -97,8 +98,9 @@ on the console permanently, and a save game cannot be broken by the mod.
 
   | Ours (RVA) | What for | Who else claims it |
   |---|---|---|
-  | `0x8F6A940`–`0x8F6AB60` | code and chain cave | nothing in VI-Patch's map, and above CheatRunner's range |
-  | `0xE7C5518`–`0xE7C5600` | 24 bytes of state | nothing at all |
+  | `0x8F6A940`–`0x8F6AB60` | the block, 537 bytes | nothing in VI-Patch's map, and above CheatRunner's range |
+  | `0x8F6AFE0`–`0x8F6B000` | the chain cave, 10 bytes | nothing — the gap between "Custom radio" and "Freecam" |
+  | `0xE7C5520`–`0xE7C5540` | 32 bytes of state | nothing |
 
   So it **does** work together with VI-Patch and its patches, and with CheatRunner. It does
   **not** work together with the mods that claim large parts of that area wholesale:
@@ -121,17 +123,10 @@ on the console permanently, and a save game cannot be broken by the mod.
   Until 09.12.2026 this mod sat at `0x8F6A000` with its state at `0x8F69340` — bytes that belong
   to First person, Own block loader, No clothing, rawaim and CheatRunner. It ran anyway, which
   only means those mods did not actually use their spot. There was no relying on it.
-- **If your game shows distances in feet and miles, the threshold is probably still right —
-  but nobody has tested it.** The mod compares the navigation's distance field against 110.
-  Everything points to that field holding metres whatever the game displays: in this engine the
-  measurement system is a display setting that the HUD reads when it formats text, while the
-  values themselves stay metric — `GET_ENTITY_SPEED` returns m/s and `GET_DISTANCE_BETWEEN_COORDS`
-  returns metres no matter how the game is set, and the one documented native that gives the
-  distance to the next junction, `GENERATE_DIRECTIONS_TO_COORD`, is metric too. Nothing of this
-  is documented for GTA 6 itself, and no one has run this mod with imperial units set. If the
-  field did turn out to be the displayed number, the mod would blink about 34 m before the turn
-  instead of 110. The payload can be corrected by putting `360` in the settings file; the XML
-  patch would have to be rebuilt. See [open points](#what-is-still-missing).
+- **Metric or imperial makes no difference.** The mod never compares the distance against a
+  number of metres, because it has no way of knowing which unit the field is in. It remembers
+  how far away a turn was when the navigation announced it and blinks once four fifths of that
+  distance are behind you. Whatever unit the game counts in cancels out.
 - **Single player only.** Such an intervention has no business in GTA Online.
 - **No guarantee.** Writing code into a running game can crash it. With
   this mod it holds, but the responsibility is yours.
@@ -140,7 +135,7 @@ on the console permanently, and a save game cannot be broken by the mod.
 
 | | |
 |---|---|
-| Threshold | If `/data/gta6-blinker/meter` contains a number, it is used as the distance in meters from which the indicator blinks. Without the file: 110 m — the navigation announces at 130 to 145 m, so it blinks almost as early as the game shows the instruction. A **0** always switches off |
+| Fraction | If `/data/gta6-blinker/percent` contains a number, it is the fraction of the announcement distance at which the indicator comes on. Without the file: 80 — the navigation announces at 130 to 145, so the indicator comes on around 110 of whatever the game counts in. A **0** always switches off, and 100 means as early as the instruction appears. An old `meter` file from v1.1 or earlier is ignored |
 | Log | `/data/gta6-blinker/blinker.log` — shows what happened during hooking and unhooking |
 
 ### If it does not blink
@@ -187,7 +182,7 @@ game start, because the game always loads at `0x400000`:
 | Address | Contents |
 |---|---|
 | `0xB30AD00` | int32, id of the instruction |
-| `0xB30AD28` | float, distance to the instruction in meters |
+| `0xB30AD28` | float, distance to the instruction. Exactly 0 while none is running. **The unit is never relied on** — see [the fraction](#the-fraction) |
 | `0xB30AD10` | the same distance as text, as it appears above the map (`"108 m"`) |
 
 The ids, read off the game:
@@ -255,14 +250,15 @@ a 10-byte chain cave: first the indicator block, then on to the previous target.
 
 | Address | Contents |
 |---|---|
-| `0x9369340` | Data, 16 bytes: threshold (float, 0 = off), state (0 off, 1 left, 2 right), run-on in ticks, counter |
-| `0x9369350` | Chain cave, 10 bytes |
-| `0x9369380` | Tick counter, runs freely |
-| `0x936A000` | Indicator block, 444 bytes |
+| `0x936A940` | Indicator block, 537 bytes (533 in the XML build) |
+| `0x936AFE0` | Chain cave, 10 bytes |
+| `0xEBC5520` | Data, 20 bytes: fraction (0 = off), state (0 off, 1 left, 2 right), run-on in ms, deadline, announcement distance |
+| `0xEBC5530` | Lock, 4 bytes |
+| `0xEBC5534` | Tick counter, runs freely |
 
-All four values can be adjusted in the running game without reloading the payload —
-a second load would switch the mod off. The threshold is at `0x9369340`, the run-on
-at `0x9369348`.
+All of it can be adjusted in the running game without reloading the payload —
+a second load would switch the mod off. The fraction is at `0xEBC5520`, the run-on
+at `0xEBC5528`.
 
 **The hook site runs about 500 times per second**, not once per frame — measured with the
 tick counter. In the normal case the block returns after about twenty instructions, which does
@@ -292,6 +288,26 @@ known one, and that the code locations are empty or contain exactly our code. If
 The mod only calls on a change: an instruction comes into range (once on), it drops away
 or changes side (once off, once on). In between it does not touch the indicator, so you can
 signal yourself at any time. If you get out, it only notes "off" and switches nothing.
+
+### The fraction
+
+The indicator must come on before the turn, and "before" has to mean the same thing whether the
+game counts in metres or in feet. So the mod never compares the distance against a number. It
+keeps the largest distance it has seen while an instruction is running — that is the distance at
+which the navigation announced it — and switches the indicator on once the current distance has
+fallen to a fraction of it. The unit cancels out.
+
+Dividing a float by a constant would normally mean SSE, and the block deliberately uses none.
+It does not need any: for positive floats the bit pattern is a piecewise linear approximation of
+the logarithm, so taking a fixed amount off the bits multiplies the value by a fixed factor. The
+amount for 80 percent is `0x280000`, which is simply the difference between the bits of `100.0f`
+and of `80.0f` — the payload computes it that way from the percentage in the settings file, with
+no maths library. Three instructions, no floating point, and exact wherever the ratio is a power
+of two: 50 percent gives exactly a half.
+
+The approximation makes the real factor wander by a few percent inside each binade. At an
+announcement of 130 to 145 that is a metre or two, which is nothing next to how precisely anyone
+can say where a turn "begins".
 
 ### Run-on
 
@@ -419,16 +435,12 @@ actually build in is under **MIT**:
 
 ## What is still missing
 
-**Imperial units are untested**, though the engine's documented habit says the field at
-`0xB30AD28` holds metres whatever the game displays. The test is cheap: switch the game's
-measurement setting, drive to a turn and read the field with `gta6-blinker-leser.elf` — if the
-number jumps by about 3.28, it is the displayed value after all, and the threshold has to scale.
+**Nothing of the current state has run on a console.** The move to the new memory ranges, the
+XML patch, the one-second run-on and the fraction are all built and checked at build time only.
 
-There is a way to make the question go away. Instead of a fixed 110, the block could remember
-the distance at which an instruction first appears and blink at a fixed fraction of it. Since
-the navigation announces at 130–145, four fifths of that is almost exactly today's behaviour,
-and it would be correct in any unit. It costs eight more bytes of state and about twenty of
-code, which fit.
+**The block has 7 bytes left.** 537 of the 544 bytes between "Gyro aim" and "Dismemberment" in
+the shared map are used. Anything bigger needs its own memory from `mmap`, the way VI-Patch
+does it for payload mods — which the XML path cannot have.
 
 **Nothing of the current state has run on a console.** The move to the new memory ranges, the XML
 patch and the one-second run-on are all built and checked at build time only.

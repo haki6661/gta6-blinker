@@ -26,15 +26,19 @@
  *
  * Navigation fields (fixed addresses):
  *   0xB30AD00 int32 id of the instruction: odd = right, even = left, 0 = none
- *   0xB30AD28 float distance in meters, exactly 0 while no instruction is running
+ *   0xB30AD28 float distance to the instruction, exactly 0 while none is running. The unit is
+ *             not relied on anywhere: the mod blinks at a fraction of the distance at which the
+ *             instruction was announced, so it is right in metric and in imperial games alike.
  *
- * Own data (DATEN, 16 bytes, directly before the chain cave):
- *   +0x00 u32 threshold as float bits. 0 switches the mod off, then nothing is called.
+ * Own data (DATEN, 20 bytes):
+ *   +0x00 u32 the fraction, as a subtraction in the bit domain. 0 switches the mod off.
  *   +0x04 u32 state: 0 off, 1 left, 2 right. Only on a change is a call made.
  *   +0x08 u32 run-on in ticks: this long the indicator stays on after the instruction.
  *             The distance drops to 0 already at the junction; without run-on the
  *             indicator would go off there instead of running during the turn. 0 = no run-on.
- *   +0x0C u32 run-on counter.
+ *   +0x0C u32 game time at which the run-on ends. 0 = no run-on running.
+ *   +0x10 u32 float bits of the distance at which the running instruction was announced.
+ *             0 while no instruction is running.
  * TAKT: u32, runs freely as long as the mod is on - lets you measure from outside
  *       how many ticks a second has (the hook sits in the script tick, not in the frame).
  *
@@ -58,10 +62,11 @@
 .set ZUHANDLE,   0x00C962F0     /* object -> 16-byte handle: (rdi=obj, rsi=&out16, edx=2) */
 .set SPIELZEIT,  0x0EB99610     /* millisecond counter of the game (u32, wraps around) */
 .set NATIVE,     0x071B07F0     /* SET_VEHICLE_INDICATOR_LIGHTS */
-.set SCHWELLE,   DATEN
+.set ABZUG,      DATEN
 .set STAND,      DATEN+4
 .set NACHLAUF,   DATEN+8
 .set ABLAUF,     DATEN+12     /* game time at which the run-on ends; 0 = no run-on */
+.set ANSAGE,     DATEN+16     /* distance at which the running instruction was announced */
 .set P_HANDLE,   0x9C
 .set P_FLAG,     0x10
 .set P_BIT,      0x20
@@ -97,11 +102,11 @@ _start:
     /* Two builds from this one source. The payload writes threshold and run-on into our bss
      * before the block starts, and can change them later through the settings file. An XML patch
      * writes code only and cannot write the bss, so there the two values are immediates - the
-     * patch is then fixed, and "off" is the patch list rather than a threshold of 0. */
+     * patch is then fixed, and "off" is the patch list rather than a fraction of 0. */
 .ifdef FEST
-    mov  r10d, VOR_SCHWELLE
+    mov  r10d, VOR_ABZUG
 .else
-    mov  r10d, ds:[SCHWELLE]
+    mov  r10d, ds:[ABZUG]
 .endif
     test r10d, r10d
     je   fertig                 /* mod off */
@@ -112,15 +117,35 @@ _start:
      * comparison behaves like the float comparison, so no SSE. */
     mov  edx, ds:[NAVI_DIST]
     test edx, edx
-    je   aus                    /* 0 m: no instruction */
-    cmp  edx, r10d
-    ja   aus                    /* further away than the threshold */
+    je   keine_anweisung        /* exactly 0: no instruction is running */
+
+    /* The indicator comes on at a FRACTION of the distance at which this instruction was
+     * announced, not at a fixed number of metres. That way the mod is right whether the game
+     * shows metres or feet, because it never needs to know the unit. ANSAGE keeps the largest
+     * distance seen while this instruction runs, which is the announcement distance.
+     *
+     * Dividing by a constant is a subtraction here: for positive floats the bit pattern is a
+     * piecewise linear approximation of the logarithm, so taking a fixed amount off the bits
+     * multiplies the value by a fixed factor. The approximation makes the factor wander by a
+     * few percent within each binade - at an announcement of 130 to 145 it is a metre or two,
+     * and it costs three instructions instead of SSE. */
+    mov  eax, ds:[ANSAGE]
+    cmp  edx, eax
+    jbe  ansage_steht
+    mov  ds:[ANSAGE], edx       /* farther than before: this is the announcement distance */
+    mov  eax, edx
+ansage_steht:
+    sub  eax, r10d              /* the fraction, in the bit domain */
+    cmp  edx, eax
+    ja   aus                    /* still farther away than the fraction */
     mov  edx, ds:[NAVI_ID]
     test edx, edx
     jle  aus                    /* no valid id */
     and  edx, 1
     add  edx, 1                 /* even -> 1 left, odd -> 2 right */
     jmp  vergleich
+keine_anweisung:
+    mov  dword ptr ds:[ANSAGE], 0
 aus:
     xor  edx, edx
 vergleich:
