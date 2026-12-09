@@ -490,7 +490,7 @@ switched last - to `/data/gta6-blinker/hebel.log`. Use the stalk while it runs.
 
 **The two light numbers, in the XML patch.** The mod clears two bits of the game's mask, one per
 indicator, and which two is the game's numbering: 14 (right) and 15 (left) on 08.12. and on
-10.12.2026. Since the build after v1.2.2 the payload no longer relies on that - it looks both
+10.12.2026. Since v1.2.3 the payload no longer relies on that - it looks both
 numbers up in the running game when it installs, logs them ("Light numbers: ...") and adapts
 its instruction if they differ. The XML patch cannot look anything up and carries 14 and 15.
 
@@ -499,6 +499,16 @@ removed at the current addresses, the fraction measured over ten turns (0.75 to 
 announcement), and the indicator seen on screen coming on by itself and going off again. The
 XML build is the same block with the two values fixed, but nobody has loaded it. The run-on
 ends; that it lasts exactly one second is not measured.
+
+What has been done for the XML build without a console, on 10.12.2026: its block was
+disassembled next to the payload's - the same instructions, the same four calls and 26 jumps,
+the two loads replaced by `0x280000` (80 percent) and `0x3E8` (one second). And the file was
+read against the source of ps-patch-system: `Patch` / `Metadata` / `PatchList` / `Line`,
+`Type="bytes"`, an address taken as image base `0x400000` plus offset, a value of plain hex
+digits, the file named after the title id in `xml_prospero`, `AppElf` compared with the name
+of the running executable, and `AppVer` with the version the console reports for the title.
+That is what the file is. Whether the loader runs on your firmware and with your other
+payloads is its business, and not something this project has tried.
 
 **The block has 3 bytes left.** 541 of the 544 bytes between "Gyro aim" and "Dismemberment" in
 the shared map are used. Anything bigger needs its own memory from `mmap`, the way VI-Patch
