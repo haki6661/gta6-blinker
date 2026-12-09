@@ -71,7 +71,10 @@ static int wr(pid_t pid, uint64_t addr, const void *src, size_t len)
 /* Writes and reads back; for code pages, if necessary with relaxed page protection. */
 static int wr_checked(pid_t pid, uint64_t addr, const uint8_t *src, size_t len, const char *was)
 {
-    uint8_t ist[512];
+    /* As large as the biggest thing this payload writes: the block itself. A fixed 512 was
+     * enough until the block grew past it in v1.2 - then every install failed at this guard,
+     * before writing anything, with "code could not be written". */
+    uint8_t ist[sizeof(BLINKER_CODE)];
     if (len > sizeof(ist)) return -1;
     for (int versuch = 0; versuch < 2; ++versuch) {
         const intptr_t seite = (intptr_t)(addr & ~0x3FFFULL);
