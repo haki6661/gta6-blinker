@@ -168,6 +168,17 @@ Nachlauf ginge der Blinker genau dort aus, während man noch einlenkt. Darum ble
 Wegfallen der Anweisung noch rund zwei Sekunden an (1000 Takte, `0x9369348`). Kommt in dieser
 Zeit die nächste Anweisung, bleibt er einfach an bzw. wechselt die Seite.
 
+## Stand: er läuft allein
+
+Am 09.12.2026 im Spiel bestätigt: der Blinker setzt, **ohne ein weiteres Payload in der Kette**.
+Vorher ging es nur, solange das Handy-Payload mit eingehängt war.
+
+Der Unterschied ist das **atomare Umbiegen**. Vorher wurden fünf Byte der Aufrufstelle ersetzt
+und das Spiel dabei mit `SIGSTOP` angehalten; das hat es zweimal zerlegt. Jetzt wird nur das
+rel32 geschrieben — vier ausgerichtete Byte, ein einziger Schreibzugriff — und das `E8` bleibt
+stehen, sodass jeder Strang entweder das alte oder das neue Ziel sieht und nichts angehalten
+werden muss.
+
 ## Absicherung gegen gleichzeitiges Betreten
 
 Am 09.12.2026 wurde gemessen, dass die Einhängestelle von **drei Strängen** gerufen wird
