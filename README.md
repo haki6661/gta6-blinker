@@ -64,10 +64,26 @@ Konsole bleibt nichts dauerhaft liegen, und ein Spielstand kann durch den Mod ni
 
 ### Was du vorher wissen solltest
 
-- **Nicht zusammen mit anderen Mods laden, die sich an derselben Stelle einhängen.** Der Blinker
-  hängt sich in den Skript-Takt bei `0x707C1FB` ein. Dort hängen auch der VI-Patch, der
-  LeonidaLoader und das `ncall` von gta6-phone. Zwei davon gleichzeitig überschreiben sich
-  gegenseitig und zerlegen das Spiel.
+- **Allein laden.** Das ist der wichtigste Punkt, und er ist schlimmer, als es aussieht. Der
+  Blinker legt Code und Daten in den freien Rest des Code-Segments — RVA `0x8F69340`,
+  `0x8F69350`, `0x8F69360`, `0x8F69380` und `0x8F6A000` bis `0x8F6A1F8`. Dieselben Bytes sind in
+  der gemeinsamen Speicherkarte von [VI-Patch](https://github.com/ZiZc3/VI-Patch)
+  (`src/caves.map`) **anderen Mods zugeteilt**:
+
+  | Unsere Bytes (RVA) | Dort eingetragen für |
+  |---|---|
+  | `0x8F69340`–`0x8F69360` | First person (Kamera-Cave) |
+  | `0x8F69380` | Own block loader |
+  | `0x8F6A000`–`0x8F6A1F8` | No clothing — und zusätzlich beansprucht von rawaim |
+  | alles davon | **CheatRunner** (`0x8F69300`–`0x8F6A7B0`) und GTA VI TR |
+
+  Heisst: **nicht zusammen mit VI-Patch**, nicht mit etwas, das auf dessen Karte gebaut ist, und
+  nicht mit CheatRunner. Dazu hängen am Skript-Takt `0x707C1FB` auch der LeonidaLoader und das
+  `ncall` von gta6-phone. Wer zwei davon gleichzeitig lädt, überschreibt sich gegenseitig.
+
+  Dass es hier trotzdem lief, heisst nur, dass die anderen Mods ihren Platz nicht wirklich
+  benutzt haben. Darauf ist kein Verlass. Der saubere Weg für ein Payload ist eigener
+  Speicher — siehe [offene Punkte](#was-noch-fehlt).
 - **Nur Einzelspieler.** In GTA Online hat so ein Eingriff nichts zu suchen.
 - **Keine Garantie.** Code in ein laufendes Spiel zu schreiben kann es zum Absturz bringen. Bei
   diesem Mod hält es, aber die Verantwortung liegt bei dir.
@@ -217,6 +233,18 @@ also jederzeit selbst blinken. Steigt man aus, merkt er sich nur „aus" und sch
 
 ### Nachlauf
 
+Nach dem Wegfallen der Anweisung blinkt es noch **eine Sekunde** weiter — die Entfernung fällt
+schon an der Kreuzung auf `0.00`, der Blinker soll aber noch im Abbiegen stehen.
+
+Gezählt wird in **echter Spielzeit**, nicht in Takten: der Mod liest den Millisekunden-Zähler des
+Spiels bei `0xEB99610`. Ein Takt-Zähler wäre keine Zeit, weil die Einhängestelle je nach Last
+zwischen 640 und 1400 Mal je Sekunde läuft — derselbe Zählerstand wäre also einmal 0,4 und
+einmal 1,6 Sekunden. Beim Einhängen liest das Payload den Zähler zweimal im Abstand von 300 ms;
+läuft er nicht wie eine Uhr, hängt es sich **gar nicht** ein, denn dann würde der Blinker nach
+dem Abbiegen nie wieder ausgehen.
+
+
+
 Die Entfernung fällt schon **an der Kreuzung** auf 0, nicht erst nach dem Abbiegen. Ohne
 Nachlauf ginge der Blinker genau dort aus, während man noch einlenkt. Darum bleibt er nach dem
 Wegfallen der Anweisung noch rund zwei Sekunden an (1000 Takte, `0x9369348`). Kommt in dieser
@@ -327,7 +355,26 @@ tatsächlich einbaut, unter **MIT**:
 | Die Erkenntnisse: Adressen, Feldbedeutungen, Argumentfolge, das atomare Umbiegen | **frei** | Fakten lassen sich nicht lizenzieren. Benutze sie, ohne hier irgendetwas beachten zu müssen |
 | `payload/main.c`, `payload/leser.c`, `payload/gemein.h` | **GPL-3.0-or-later** | Das Lade-Payload. Es bindet `<ps5/kernel.h>` aus dem ps5-payload-dev-SDK ein, und das steht selbst unter GPL-3 — anders geht es nicht. Wer diesen Teil kopiert, erbt die GPL. Wer nur den Block oder das Wissen nimmt, nicht |
 
-## Lizenz
+## Was noch fehlt
+
+**Eigener Speicher statt des gemeinsamen Restes.** Der Blinker sitzt im freien Ende des
+Code-Segments, und dort ist jeder Byte mehrfach vergeben (siehe oben). VI-Patch macht es für
+seine reinen Payload-Mods richtig: ein kurzer Einmal-Code ruft `mmap` **im Spiel** und bekommt
+einen eigenen RWX-Block (bei ihm 256 KB ab RVA `0xE800000`), der niemandem gehört. Genau das
+bräuchte dieser Mod auch, dann wäre er mit allem verträglich.
+
+## Dank
+
+- [GTA6-Remote-Engine-Start](https://github.com/Diner0l/GTA6-Remote-Engine-Start) von Diner0l:
+  dort stand der Millisekunden-Zähler `0xEB99610`, mit dem der Nachlauf jetzt eine echte Sekunde
+  ist statt einer geschätzten. Dort stehen auch der Pad-Zustand (`0xE463660`) und der Hinweis,
+  dass die Sperre des Spiels **rekursiv** ist — was erklärt, warum an dieser Stelle überhaupt
+  Natives gerufen werden können.
+- [VI-Patch](https://github.com/ZiZc3/VI-Patch) von ZiZc3 und Mitwirkenden: die gemeinsame
+  Speicherkarte `src/caves.map`, aus der hervorgeht, wem die Bytes gehören, in denen dieser Mod
+  sitzt.
+
+
 
 Zweigeteilt, aus einem technischen Grund:
 

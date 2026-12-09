@@ -56,11 +56,12 @@
 .set SPIELER,    0x0E0DBCB0
 .set AUFLOESER,  0x00411560     /* Handle -> Objekt; Tabellensuche, ohne Stapel */
 .set ZUHANDLE,   0x00C962F0     /* Objekt -> 16-Byte-Handle: (rdi=obj, rsi=&aus16, edx=2) */
+.set SPIELZEIT,  0x0EB99610     /* Millisekunden-Zaehler des Spiels (u32, laeuft ueber) */
 .set NATIVE,     0x071B07F0     /* SET_VEHICLE_INDICATOR_LIGHTS */
 .set SCHWELLE,   DATEN
 .set STAND,      DATEN+4
 .set NACHLAUF,   DATEN+8
-.set ZAEHLER,    DATEN+12
+.set ABLAUF,     DATEN+12     /* Spielzeit, zu der der Nachlauf endet; 0 = kein Nachlauf */
 .set P_HANDLE,   0x9C
 .set P_FLAG,     0x10
 .set P_BIT,      0x20
@@ -117,19 +118,30 @@ aus:
 vergleich:
     test edx, edx
     je   kein_soll
-    mov  dword ptr ds:[ZAEHLER], 0   /* Blinker soll an: der Nachlauf faengt von vorn an */
+    mov  dword ptr ds:[ABLAUF], 0    /* Blinker soll an: eine laufende Frist verfaellt */
     cmp  edx, ds:[STAND]
     je   fertig                 /* nichts geaendert: kein Aufruf, das Spiel blinkt selbst weiter */
     jmp  handeln
 kein_soll:
     cmp  dword ptr ds:[STAND], 0
     je   fertig                 /* schon aus */
-    mov  eax, ds:[ZAEHLER]
-    inc  eax
-    mov  ds:[ZAEHLER], eax
-    cmp  eax, ds:[NACHLAUF]
-    jb   fertig                 /* der Nachlauf laeuft noch, Blinker bleibt an */
-    mov  dword ptr ds:[ZAEHLER], 0
+    /* Nachlauf nach echter Spielzeit, nicht nach Takten: die Aufrufstelle laeuft je nach Last
+     * zwischen 640 und 1400 Mal je Sekunde, ein Takt-Zaehler waere also keine Sekunde. */
+    mov  eax, ds:[ABLAUF]
+    test eax, eax
+    jnz  frist_pruefen
+    mov  eax, ds:[SPIELZEIT]
+    add  eax, ds:[NACHLAUF]
+    jnz  frist_setzen
+    inc  eax                    /* 0 heisst "keine Frist", darum ausweichen */
+frist_setzen:
+    mov  ds:[ABLAUF], eax
+    jmp  fertig                 /* Nachlauf beginnt, Blinker bleibt an */
+frist_pruefen:
+    mov  ecx, ds:[SPIELZEIT]
+    sub  ecx, eax
+    js   fertig                 /* Frist nicht erreicht; ueberlaufsicher durch den Vorzeichentest */
+    mov  dword ptr ds:[ABLAUF], 0
 handeln:
     mov  [rsp+L_SOLL], edx
 
@@ -152,7 +164,7 @@ gefunden:
     test r11, r11
     jne  nimm_handle
     mov  dword ptr ds:[STAND], 0   /* in keinem Fahrzeug: nur merken */
-    mov  dword ptr ds:[ZAEHLER], 0
+    mov  dword ptr ds:[ABLAUF], 0
     jmp  fertig
 nimm_handle:
     mov  rdi, r11

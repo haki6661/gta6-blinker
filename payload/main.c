@@ -48,7 +48,9 @@ static size_t g_code_len = sizeof(BLINKER_CODE);
 /* Nachlauf in Takten des Skript-Takts: so lange bleibt der Blinker nach der Anweisung noch an.
  * Die Entfernung faellt schon an der Kreuzung auf 0, ohne Nachlauf ginge er dort aus statt
  * waehrend des Abbiegens zu laufen. Gemessen am 08.12.2026 ueber BLINKER_TAKT: die Stelle
- * laeuft rund 500 Mal je Sekunde, nicht einmal je Bild. 1000 Takte sind also etwa 2 s. */
+ * Nachlauf in **Millisekunden** echter Spielzeit (Zaehler SPIELZEIT), nicht in Takten: die
+ * Aufrufstelle laeuft je nach Last zwischen 640 und 1400 Mal je Sekunde, ein Takt-Zaehler
+ * waere also keine verlaessliche Zeit. */
 #define NACHLAUF_STD 1000u
 
 static int wr(pid_t pid, uint64_t addr, const void *src, size_t len)
@@ -202,6 +204,31 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
     }
     out("Seite %llx auf lesen/schreiben/ausfuehren gesetzt",
         (unsigned long long)CODE_SEITE);
+
+    /* Der Nachlauf haengt am Millisekunden-Zaehler des Spiels. Bevor wir uns darauf verlassen,
+     * zweimal lesen: laeuft er nicht wie eine Uhr, ist die Adresse falsch (andere Spielversion)
+     * und der Blinker wuerde nach dem Abbiegen nie wieder ausgehen. Dann lieber nicht
+     * einhaengen. */
+    if (!g_messen) {
+        uint32_t t0 = 0, t1 = 0;
+        if (rd(pid, SPIELZEIT, &t0, 4) != 0) {
+            snprintf(msg, mlen, "Spielzeit-Zaehler nicht lesbar - unveraendert"); return -1;
+        }
+        usleep(300 * 1000);
+        if (rd(pid, SPIELZEIT, &t1, 4) != 0) {
+            snprintf(msg, mlen, "Spielzeit-Zaehler nicht lesbar - unveraendert"); return -1;
+        }
+        const uint32_t gelaufen = t1 - t0;      /* u32, ueberlaufsicher */
+        if (gelaufen < 150u || gelaufen > 600u) {
+            out("Spielzeit %llx: %u -> %u, in 300 ms um %u gelaufen - keine Uhr",
+                (unsigned long long)SPIELZEIT, t0, t1, gelaufen);
+            snprintf(msg, mlen,
+                     "Spielzeit-Zaehler laeuft nicht wie erwartet (%u statt ~300 in 300 ms) -"
+                     " falsche Spielversion? Nicht eingehaengt", gelaufen);
+            return -1;
+        }
+        out("Spielzeit laeuft: in 300 ms um %u Millisekunden weiter", gelaufen);
+    }
 
     /* Erst die Daten, dann der Code: so laeuft der Block nie mit unklaren Werten an. */
     uint8_t daten[16] = {0};

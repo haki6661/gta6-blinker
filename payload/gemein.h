@@ -52,6 +52,7 @@ _Static_assert((HOOK_SITE + 1) % 4 == 0, "das rel32 der Aufrufstelle muss durch 
 #define CODE_SEITE     (MY_CAVE & ~0x3FFFULL)
 #define CODE_SEITE_LEN 0x4000
 #define NAVI_ID     0x0B30AD00ULL /* Kennung der Navi-Anweisung: ungerade rechts, gerade links, 0 keine */
+#define SPIELZEIT   0x0EB99610ULL /* Millisekunden-Zaehler des Spiels; gefunden ueber GTA6-Remote-Engine-Start */
 #define NAVI_DIST   0x0B30AD28ULL /* Entfernung zur Anweisung in Metern (float), genau 0 wenn keine laeuft */
 
 /* Ein frisch gestartetes GTA 6 nicht anfassen: in gta6-phone starb es dreimal rund 37 s nach
