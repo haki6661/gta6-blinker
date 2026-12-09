@@ -4,29 +4,16 @@
  *
  * Sagt das Navi "links abbiegen" oder "rechts abbiegen", setzt das Spiel selbst den passenden
  * Blinker des Fahrzeugs, in dem man sitzt. Dafuer wird ein kleines Stueck eigener Code in das
- * laufende Spiel geschrieben (asm/blinker.S) und an der Stelle eingehaengt, an der das Spiel den
- * Controller ausliest. Danach braucht es dieses Payload nicht mehr: der Mod arbeitet im Spiel.
+ * laufende Spiel geschrieben (asm/blinker.S) und im Skript-Takt des Spiels eingehaengt.
+ * Danach braucht es dieses Payload nicht mehr: der Mod arbeitet im Spiel.
  *
  * Einmal laden schaltet ein, noch einmal laden schaltet aus.
  *
  * Steht in /data/gta6-blinker/meter eine Zahl, gilt die als Entfernung in Metern, ab der geblinkt
  * wird (Standard 110). 0 schaltet aus.
  */
-#include <errno.h>
-#include <stdarg.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <signal.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
-#include <sys/sysctl.h>
-#include <sys/types.h>
-#include <sys/user.h>
-#include <time.h>
-#include <unistd.h>
-#include <ps5/kernel.h>
+#define OUT_LOG OUT_DIR "/blinker.log"
+#include "gemein.h"
 #include "blinker.h"
 #include "messer.h"
 
@@ -46,10 +33,6 @@ static int g_messen = 0;
 static const uint8_t *g_code = BLINKER_CODE;
 static size_t g_code_len = sizeof(BLINKER_CODE);
 
-#define TITLE_ID "PPSA38500"
-#define COMM     "eboot.bin"
-#define OUT_DIR  "/data/gta6-blinker"
-#define OUT_LOG  OUT_DIR "/blinker.log"
 #define METER_FILE OUT_DIR "/meter"
 #define MESS_FILE OUT_DIR "/messen"      /* vorhanden -> Messfassung statt Blinker */
 #define SCHWELLE_STD 110.0f
@@ -59,85 +42,6 @@ static size_t g_code_len = sizeof(BLINKER_CODE);
  * laeuft rund 500 Mal je Sekunde, nicht einmal je Bild. 1000 Takte sind also etwa 2 s. */
 #define NACHLAUF_STD 1000u
 
-/* Alle Adressen absolut. GTA 6 01.002.001 laedt fest nach 0x400000; das wird geprueft. */
-#define IMG_BASE    0x00400000ULL
-/* Eingehaengt wird im Skript-Takt, nicht an der Controller-Abfrage: die Spielfunktion
- * "Figur des Spielers" (0x707C1D0) ruft bei 0x707C1FB die Sperrfunktion, und Spielfunktionen
- * lassen sich genau dort gefahrlos rufen - dieselbe Stelle benutzt ncall in gta6-phone. */
-#define HOOK_SITE   (IMG_BASE + 0x6C7C1FBULL) /* call der Sperrfunktion, 5 Byte */
-#define LOCKFN      (IMG_BASE + 0x0001050ULL) /* die Sperrfunktion: das Ziel im Original */
-#define NCALL_CAVE  (IMG_BASE + 0x8F69880ULL) /* Code von gta6-phone (ncall): dahinter ketten wir uns */
-#define MY_CAVE     (IMG_BASE + 0x8F69350ULL) /* unser Ketten-Cave, 10 Byte; frei bis 0x8F693FF */
-#define MY_CAVE_LEN 0x0A
-#define NAVI_ID     0x0B30AD00ULL /* Kennung der Navi-Anweisung: ungerade rechts, gerade links, 0 keine */
-#define NAVI_DIST   0x0B30AD28ULL /* Entfernung zur Anweisung in Metern (float), genau 0 wenn keine laeuft */
-
-/* Ein frisch gestartetes GTA 6 nicht anfassen: in gta6-phone starb es dreimal rund 37 s nach dem
- * Start, als wir zu frueh im Speicher lasen. */
-#define SCHONFRIST 120
-
-static FILE *g_log;
-static void out(const char *fmt, ...)
-{
-    va_list a; char ts[32]; time_t t = time(NULL); struct tm tm;
-    localtime_r(&t, &tm); strftime(ts, sizeof(ts), "%H:%M:%S", &tm);
-    if (g_log) {
-        fprintf(g_log, "%s ", ts);
-        va_start(a, fmt); vfprintf(g_log, fmt, a); va_end(a);
-        fputc('\n', g_log); fflush(g_log);
-    }
-}
-
-typedef struct { char pad[45]; char message[3075]; } notify_request_t;
-int sceKernelSendNotificationRequest(int, notify_request_t *, size_t, int);
-static void notify(const char *fmt, ...)
-{
-    notify_request_t r; va_list a;
-    memset(&r, 0, sizeof(r));
-    va_start(a, fmt); vsnprintf(r.message, sizeof(r.message), fmt, a); va_end(a);
-    out("Meldung: %s", r.message);
-    sceKernelSendNotificationRequest(0, &r, sizeof(r), 0);
-}
-
-typedef struct { uint8_t raw[256]; } app_info_buf_t;
-int sceKernelGetAppInfo(pid_t pid, app_info_buf_t *info);
-static int has_title(pid_t pid)
-{
-    app_info_buf_t info; const size_t n = strlen(TITLE_ID);
-    memset(&info, 0, sizeof(info));
-    if (sceKernelGetAppInfo(pid, &info) != 0) return 0;
-    for (size_t i = 0; i + n <= sizeof(info.raw); ++i)
-        if (memcmp(info.raw + i, TITLE_ID, n) == 0) return 1;
-    return 0;
-}
-
-/* Sucht GTA 6 und gibt ueber start zurueck, wann es gestartet wurde. */
-static pid_t find_game(long *start)
-{
-    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0};
-    size_t size = 0; pid_t found = 0;
-    if (sysctl(mib, 4, NULL, &size, NULL, 0) != 0) return 0;
-    size += size / 4;
-    uint8_t *buf = malloc(size);
-    if (!buf) return 0;
-    if (sysctl(mib, 4, buf, &size, NULL, 0) != 0) { free(buf); return 0; }
-    for (uint8_t *p = buf; p + sizeof(struct kinfo_proc) <= buf + size;) {
-        const struct kinfo_proc *ki = (const struct kinfo_proc *)p;
-        if (ki->ki_structsize <= 0) break;
-        p += ki->ki_structsize;
-        if (ki->ki_pid == getpid() || strcmp(ki->ki_comm, COMM) != 0) continue;
-        if (!has_title(ki->ki_pid)) continue;
-        found = ki->ki_pid; *start = (long)ki->ki_start.tv_sec; break;
-    }
-    free(buf);
-    return found;
-}
-
-static int rd(pid_t pid, uint64_t addr, void *dst, size_t len)
-{
-    if (pid <= 0 || addr < 0x10000) return -1;
-    return kernel_proc_copyout(pid, (intptr_t)addr, dst, len);
-}
 static int wr(pid_t pid, uint64_t addr, const void *src, size_t len)
 {
     if (pid <= 0 || addr < 0x10000) return -1;
@@ -298,14 +202,17 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
         snprintf(msg, mlen, "Ketten-Cave liess sich nicht schreiben - Aufruf unveraendert"); return -1;
     }
 
-    uint8_t neu[5] = {0xE8, 0, 0, 0, 0};
-    put32(neu + 1, (uint32_t)(int32_t)((int64_t)MY_CAVE - (int64_t)(HOOK_SITE + 5)));
-    const int angehalten = kill(pid, SIGSTOP) == 0;
-    if (angehalten) usleep(20000);
-    int rc = wr_checked(pid, HOOK_SITE, neu, 5, "Aufruf");
-    if (rc != 0) wr_checked(pid, HOOK_SITE, site, 5, "Aufruf zurueck");
-    if (angehalten) kill(pid, SIGCONT);
-    if (rc != 0) { snprintf(msg, mlen, "Aufruf liess sich nicht schreiben - wiederhergestellt"); return -1; }
+    /* Nur das rel32 umbiegen, das E8 bleibt stehen. Die vier Byte liegen an einer durch 4
+     * teilbaren Adresse (gemein.h sichert das zu), ein Strang sieht also immer entweder das
+     * alte oder das neue Ziel - nie eine halb geschriebene Anweisung. Deshalb muss das Spiel
+     * dafuer nicht angehalten werden: ein kurz angehaltenes Spiel mit 60 Threads und offenen
+     * GPU-Auftraegen war nach den Abstuerzen vom 09.12.2026 selbst ein Verdaechtiger.
+     * Misslingt das Schreiben, hat sich nichts geaendert - wr_checked liest zurueck. */
+    uint8_t rel_neu[4];
+    put32(rel_neu, (uint32_t)(int32_t)((int64_t)MY_CAVE - (int64_t)(HOOK_SITE + 5)));
+    if (wr_checked(pid, HOOK_SITE + 1, rel_neu, 4, "Ziel des Aufrufs") != 0) {
+        snprintf(msg, mlen, "Aufruf liess sich nicht umbiegen - unveraendert"); return -1;
+    }
     snprintf(msg, mlen, "%s eingehaengt, kettet vor %s",
              g_messen ? "Messblock" : "Blinker",
              ziel == LOCKFN ? "der Sperrfunktion" : "ncall von gta6-phone");
@@ -343,12 +250,9 @@ static int aushaengen(pid_t pid, char *msg, size_t mlen)
         snprintf(msg, mlen, "unser Cave kettet auf %llx - nicht zurueckgebogen", (unsigned long long)zurueck);
         return -1;
     }
-    uint8_t alt[5] = {0xE8, 0, 0, 0, 0};
-    put32(alt + 1, (uint32_t)(int32_t)((int64_t)zurueck - (int64_t)(HOOK_SITE + 5)));
-    const int angehalten = kill(pid, SIGSTOP) == 0;
-    if (angehalten) usleep(20000);
-    const int rc = wr_checked(pid, HOOK_SITE, alt, 5, "Aufruf zurueck");
-    if (angehalten) kill(pid, SIGCONT);
+    uint8_t rel_alt[4];     /* wieder nur die vier Byte des Ziels, ohne SIGSTOP */
+    put32(rel_alt, (uint32_t)(int32_t)((int64_t)zurueck - (int64_t)(HOOK_SITE + 5)));
+    const int rc = wr_checked(pid, HOOK_SITE + 1, rel_alt, 4, "Ziel des Aufrufs zurueck");
     if (rc == 0) {
         /* Aufraeumen, damit sich spaeter auch eine geaenderte Fassung einspielen laesst:
          * der Einbau besteht darauf, dass die Codestellen leer sind oder genau unser Code.
@@ -393,29 +297,8 @@ int main(void)
         out("Messfassung: der Block ruft nichts, er zaehlt nur die Straenge");
     }
 
-    pid_t pid = 0; long start = 0;
-    for (int i = 0; i < 120 && !pid; ++i) {     /* bis zu 10 Minuten auf GTA 6 warten */
-        pid = find_game(&start);
-        if (!pid) sleep(5);
-    }
-    if (!pid) { notify("Blinker: GTA 6 laeuft nicht"); return 1; }
-
-    const long jetzt = (long)time(NULL);
-    if (jetzt - start < SCHONFRIST) {
-        const int rest = (int)(SCHONFRIST - (jetzt - start));
-        out("Spiel ist erst %ld s alt, warte noch %d s", jetzt - start, rest);
-        notify("Blinker: warte %d s, das Spiel ist frisch gestartet", rest);
-        sleep((unsigned)rest);
-    }
-
-    uint32_t handle = 0;
-    if (kernel_dynlib_handle(pid, COMM, &handle) != 0) handle = 0;
-    const intptr_t base = kernel_dynlib_mapbase_addr(pid, handle);
-    if ((uint64_t)base != IMG_BASE) {
-        out("Ladeadresse %llx statt %llx", (unsigned long long)base, (unsigned long long)IMG_BASE);
-        notify("Blinker: unerwartete Ladeadresse %llx - nichts geaendert", (unsigned long long)base);
-        return 1;
-    }
+    const pid_t pid = spiel_holen("Blinker");
+    if (!pid) return 1;
 
     /* Einmal laden schaltet ein, noch einmal laden schaltet aus. */
     uint8_t site[5]; uint64_t ziel = 0;

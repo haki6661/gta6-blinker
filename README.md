@@ -143,8 +143,14 @@ Dieselbe Stelle benutzen auch der VI-Patch, der LeonidaLoader und der `ncall` de
 — der Mod kettet sich hinter ein dort bereits vorhandenes bekanntes Ziel und lässt fremden Code
 unberührt. **VI-Patch oder LeonidaLoader und dieser Mod gehören nicht zusammen in eine Sitzung.**
 
-Geschrieben wird erst der Code und zuletzt der 5-Byte-Aufruf, dieser mit angehaltenem Spiel
-(`SIGSTOP`), und jeder Schreibzugriff wird zurückgelesen. Vorher prüft das Payload, dass die
+Geschrieben wird erst der Code und zuletzt das Ziel des Aufrufs — und zwar **nur die vier Byte
+des rel32 hinter dem `E8`**, nicht alle fünf. Diese vier Byte liegen bei `0x707C1FC`, also an
+einer durch 4 teilbaren Adresse (ein `_Static_assert` sichert das zu). Ein Strang sieht damit
+immer entweder das alte oder das neue Ziel, nie eine halb geschriebene Anweisung. **Deshalb
+braucht es kein `SIGSTOP`:** das Spiel wird gar nicht erst angehalten. Bis zum 09.12.2026 wurden
+alle fünf Byte geschrieben und das Spiel dazu angehalten — ein angehaltenes Spiel mit 60 Threads
+und offenen GPU-Aufträgen war nach den Abstürzen jenes Tages selbst ein Verdächtiger. Jeder
+Schreibzugriff wird zurückgelesen. Vorher prüft das Payload, dass die
 Ladeadresse stimmt, an der Aufrufstelle wirklich ein Aufruf steht, das bisherige Ziel ein
 bekanntes ist und die Codestellen leer sind oder genau unseren Code enthalten. Passt etwas nicht,
 wird **nichts** geschrieben.
@@ -161,6 +167,24 @@ Die Entfernung fällt schon **an der Kreuzung** auf 0, nicht erst nach dem Abbie
 Nachlauf ginge der Blinker genau dort aus, während man noch einlenkt. Darum bleibt er nach dem
 Wegfallen der Anweisung noch rund zwei Sekunden an (1000 Takte, `0x9369348`). Kommt in dieser
 Zeit die nächste Anweisung, bleibt er einfach an bzw. wechselt die Seite.
+
+## Der Leser: sieht nach, ohne etwas anzufassen
+
+`gta6-blinker-leser.elf` ist ein zweites Payload, das **nichts schreiben kann** — es bindet nur
+`payload/gemein.h` ein, und dort gibt es keine Schreibfunktion. Es beantwortet die zwei Fragen,
+die nach den Abstürzen vom 09.12.2026 offen sind:
+
+1. **Was steht gerade an der Einhängestelle, und worauf zeigt der Aufruf?** Sperrfunktion,
+   unser Cave, `ncall` oder fremder Code — das Payload benennt es.
+2. **Ist der Speicher, den der Mod benutzt, wirklich frei?** Alle Adressen des Mods stammen aus
+   einer Landkarte, nicht aus einer Prüfung. Ein einzelner Blick genügt dafür nicht: steht dort
+   eine 0, kann das Spiel die Stelle trotzdem gelegentlich benutzen. Deshalb liest der Leser
+   `0x9369340`–`0x93693FF` und `0x936A000` **zwanzigmal im Abstand einer Sekunde** und
+   protokolliert jedes Byte, das sich dabei bewegt.
+
+Das Protokoll liegt in `/data/gta6-blinker/leser.log`, eine Kurzfassung kommt als Meldung auf den
+Bildschirm. Lesen läuft über den Kern und hängt sich nicht in den Spieltakt ein, kann das Spiel
+also nicht umbringen.
 
 ## Messfassung: ruft nichts, zählt nur
 
