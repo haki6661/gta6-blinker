@@ -92,15 +92,21 @@ on the console permanently, and a save game cannot be broken by the mod.
 
 ### What you should know first
 
+- **It works in the character's own cars. In a car taken from the street it did not.** Tested
+  on 09.12.2026 with one car of each kind: in a random car from traffic the block ran, decided
+  and called the game function, and nothing lit up; in a car that belongs to the character the
+  same build blinked at once. Why is not known yet - the game function returns in silence when
+  one of its own checks fails. If it does not blink for you, try one of your own cars first.
+
 - **Where it lives, and what it cannot live with.** The mod needs 537 bytes of code and
-  24 bytes of state. Both sit in ranges picked from the modding scene's shared memory map,
+  28 bytes of state. Both sit in ranges picked from the modding scene's shared memory map,
   `src/caves.map` in [VI-Patch](https://github.com/ZiZc3/VI-Patch):
 
   | Ours (RVA) | What for | Who else claims it |
   |---|---|---|
   | `0x8F6A940`–`0x8F6AB60` | the block, 537 bytes | nothing in the map today, but [#178](https://github.com/ZiZc3/VI-Patch/issues/178) proposes the gyro's `.text2` for `0x8F6A940`–`0x8F6AB0A` — almost exactly these bytes |
   | `0x8F6AFE0`–`0x8F6B000` | the chain cave, 10 bytes | nothing — the gap between "Custom radio" and "Freecam" |
-  | `0xE7C5520`–`0xE7C5540` | 32 bytes of state, 24 used | nothing |
+  | `0xE7C5520`–`0xE7C5540` | 32 bytes of state, 28 used | nothing |
 
   The three ranges are filed with that map in [PR #244](https://github.com/ZiZc3/VI-Patch/pull/244).
   Until it is merged they are claimed by this mod's own say-so only.
@@ -147,7 +153,9 @@ on the console permanently, and a save game cannot be broken by the mod.
 |---|---|
 | No notification on the console | The `elfldr` is not running or listens on a different port |
 | Notification "GTA 6 is not running" | The game was not open. The payload waits up to ten minutes for it |
-| Notification appears, but it never blinks | Almost certainly the wrong game version. Check that it is **01.002.001** |
+| Notification appears, but it never blinks | You are in a car taken from the street - get into one of the character's own (see above). Or v1.2, whose fraction never triggered: take v1.2.1. Or the wrong game version: check that it is **01.002.001** |
+| "code could not be written" | That is v1.2's payload, which could not install at all. Take v1.2.1 |
+| "page ... could not be made executable" | Seen once, cause unknown. Nothing was written; load the payload again |
 | It blinks once and then no more | Another mod has laid itself over the same spot |
 | The game crashes | A second mod at the same spot, or loaded too early (wait the two minutes) |
 
@@ -256,8 +264,8 @@ a 10-byte chain cave: first the indicator block, then on to the previous target.
 | `0x936A940` | Indicator block, 537 bytes (533 in the XML build) |
 | `0x936AFE0` | Chain cave, 10 bytes |
 | `0xEBC5520` | Data, 20 bytes: fraction (0 = off), state (0 off, 1 left, 2 right), run-on in ms, deadline, announcement distance |
-| `0xEBC5530` | Lock, 4 bytes |
-| `0xEBC5534` | Tick counter, runs freely |
+| `0xEBC5534` | Lock, 4 bytes |
+| `0xEBC5538` | Tick counter, runs freely |
 
 All of it can be adjusted in the running game without reloading the payload —
 a second load would switch the mod off. The fraction is at `0xEBC5520`, the run-on
@@ -342,6 +350,14 @@ rel32 is written — four aligned bytes, a single write access — and the `E8` 
 in place, so every thread sees either the old or the new target and nothing has to
 be stopped.
 
+**v1.2 was broken twice over, and v1.2.1 mends both.** Its payload could not install at all:
+the readback check held a 512-byte buffer and the block had grown to 537, so every write was
+refused before it happened ("code could not be written"). And hooked, it could never trigger:
+the announcement distance and the lock had been given the same address, `0xEBC5530`, so each
+pass read the lock's 1 as the announcement and compared the distance against four fifths of
+itself. The lock now sits at `0xEBC5534`, the tick counter at `0xEBC5538`, and build-time
+assertions keep them apart. Both were found the first time the build met a console.
+
 ## Protection against concurrent entry
 
 On 09.12.2026 it was measured that the hook site is called by **three threads**
@@ -349,7 +365,7 @@ On 09.12.2026 it was measured that the hook site is called by **three threads**
 minutes, together about 1,400 ticks per second). If two threads run through the block at once,
 both see the same change and **both call the native**.
 
-That is why the block takes a lock at the start — `lock cmpxchg` on `0x9369360` — and releases it at the
+That is why the block takes a lock at the start — `lock cmpxchg` on `0xEBC5534` — and releases it at the
 single exit. Whoever does not get it does nothing this pass; the next tick
 comes in milliseconds. The `ncall` of the phone payload does the same at the same spot.
 
@@ -438,15 +454,19 @@ actually build in is under **MIT**:
 
 ## What is still missing
 
-**Nothing of the current state has run on a console.** The move to the new memory ranges, the
-XML patch, the one-second run-on and the fraction are all built and checked at build time only.
+**Cars from the street.** See above: one random car did not blink, one of the character's own
+did. The game function resolves the handle, checks the type, fetches the object that owns the
+lights and only then throws the switch; which of these fails for a street car is not measured.
+
+**The XML patch has not run on a console.** The payload has, on 09.12.2026: installed and
+removed at the current addresses, the fraction measured over ten turns (0.75 to 0.82 of the
+announcement), and the indicator seen on screen coming on by itself and going off again. The
+XML build is the same block with the two values fixed, but nobody has loaded it. The run-on
+ends; that it lasts exactly one second is not measured.
 
 **The block has 7 bytes left.** 537 of the 544 bytes between "Gyro aim" and "Dismemberment" in
 the shared map are used. Anything bigger needs its own memory from `mmap`, the way VI-Patch
 does it for payload mods — which the XML path cannot have.
-
-**Nothing of the current state has run on a console.** The move to the new memory ranges, the XML
-patch and the one-second run-on are all built and checked at build time only.
 
 **Own memory instead of the shared rest.** The indicator sits in the free end of the
 code segment, and there every byte is assigned several times over (see above). VI-Patch does it right for
