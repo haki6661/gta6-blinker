@@ -45,6 +45,12 @@ _Static_assert((HOOK_SITE + 1) % 4 == 0, "das rel32 der Aufrufstelle muss durch 
 #define NCALL_CAVE  (IMG_BASE + 0x8F69880ULL) /* Code von gta6-phone (ncall): dahinter ketten wir uns */
 #define MY_CAVE     (IMG_BASE + 0x8F69350ULL) /* unser Ketten-Cave, 10 Byte; frei bis 0x8F693FF */
 #define MY_CAVE_LEN 0x0A
+/* Daten, Ketten-Cave, der Block des Mods und das ncall von gta6-phone liegen alle in **einer**
+ * 16-KiB-Seite: 0x9369340, 0x9369350, 0x9369880 und 0x936A000 ergeben mit & ~0x3FFF alle
+ * 0x9368000. Das ist der Grund, warum der Mod gestern mitlief, als das Handy-Payload die Seite
+ * fuer sein ncall ausfuehrbar gemacht hatte - und warum er allein nicht lief. */
+#define CODE_SEITE     (MY_CAVE & ~0x3FFFULL)
+#define CODE_SEITE_LEN 0x4000
 #define NAVI_ID     0x0B30AD00ULL /* Kennung der Navi-Anweisung: ungerade rechts, gerade links, 0 keine */
 #define NAVI_DIST   0x0B30AD28ULL /* Entfernung zur Anweisung in Metern (float), genau 0 wenn keine laeuft */
 

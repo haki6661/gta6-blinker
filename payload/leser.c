@@ -63,6 +63,37 @@ static int zeige_belegt(const char *was, uint64_t basis, const uint8_t *d, size_
     return zahl;
 }
 
+/* Sucht von der Seite des Mods aus rueckwaerts und vorwaerts die naechste Stelle, an der
+ * ueberhaupt etwas steht. Damit laesst sich erkennen, was fuer eine Gegend das ist: liegt der
+ * Mod in einer grossen Wueste aus Nullen, ist es eher unbenutzter Datenbereich; stehen gleich
+ * daneben Befehle, ist es das Ende eines Code-Abschnitts. Davon haengt ab, ob die Seite von
+ * sich aus ausfuehrbar ist. */
+static void zeige_nachbarschaft(pid_t pid, uint64_t seite)
+{
+    uint8_t probe[64];
+    for (int richtung = -1; richtung <= 1; richtung += 2) {
+        for (int schritt = 1; schritt <= 64; ++schritt) {   /* bis 256 KiB in 4-KiB-Schritten */
+            const uint64_t a = seite + (uint64_t)((int64_t)richtung * schritt * 0x1000);
+            if (a < 0x400000ULL) break;
+            if (rd(pid, a, probe, sizeof(probe)) != 0) {
+                out("  %s: %llx ist nicht lesbar - dort endet die Zuordnung",
+                    richtung < 0 ? "rueckwaerts" : "vorwaerts", (unsigned long long)a);
+                break;
+            }
+            int leer = 1;
+            for (size_t i = 0; i < sizeof(probe); ++i) if (probe[i]) leer = 0;
+            if (leer) continue;
+            char zeile[80]; size_t p = 0;
+            for (size_t i = 0; i < 16; ++i)
+                p += (size_t)snprintf(zeile + p, sizeof(zeile) - p, "%02x ", probe[i]);
+            out("  %s: der naechste Inhalt steht bei %llx (%d KiB entfernt): %s",
+                richtung < 0 ? "rueckwaerts" : "vorwaerts", (unsigned long long)a,
+                schritt * 4, zeile);
+            break;
+        }
+    }
+}
+
 /* Sagt, worauf der Aufruf an der Einhaengestelle zeigt. */
 static const char *ziel_name(uint64_t ziel)
 {
@@ -122,6 +153,10 @@ int main(void)
     out("Erster Blick auf die Stellen, die der Mod benutzt:");
     const int frei_belegt = zeige_belegt("Daten und Cave", FREI_VON, frei0, sizeof(frei0));
     const int blk_belegt = zeige_belegt("Codestelle", BLOCK, blk0, sizeof(blk0));
+
+    out("Was fuer eine Gegend ist das? Seite des Mods ist %llx:",
+        (unsigned long long)(FREI_VON & ~0x3FFFULL));
+    zeige_nachbarschaft(pid, FREI_VON & ~0x3FFFULL);
 
     /* 4. Bleibt es so? Mehrfach nachsehen, ohne etwas zu tun. */
     out("Jetzt %d Runden im Abstand von %d ms, um zu sehen, ob sich dort etwas bewegt.",

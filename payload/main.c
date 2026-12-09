@@ -21,6 +21,12 @@
 _Static_assert(MESSER_ADDR == BLINKER_ADDR, "Messblock und Blinker-Block brauchen dieselbe Adresse");
 _Static_assert(sizeof(MESSER_CODE) <= sizeof(BLINKER_CODE), "Messblock darf nicht der groessere sein");
 
+/* Daten, Ketten-Cave und Block muessen zusammen in die eine Seite passen, die wir
+ * ausfuehrbar machen - sonst laeuft der Mod in eine Seite, die es nicht ist. */
+_Static_assert(BLINKER_ADDR + sizeof(BLINKER_CODE) <= CODE_SEITE + CODE_SEITE_LEN,
+               "Block passt nicht mehr in die Seite, die ausfuehrbar gemacht wird");
+_Static_assert(BLINKER_DATEN >= CODE_SEITE, "die Daten liegen vor der Seite");
+
 /* Laenge der Strangtabelle der Messfassung: acht Plaetze zu je 16 Byte (Kennung, Anzahl).
  * Beim Blinker liegt an derselben Adresse nur der Takt-Zaehler, die restlichen Byte sind frei. */
 #define MESSER_TAB_LEN 128
@@ -177,6 +183,22 @@ static int einhaengen(pid_t pid, float schwelle, char *msg, size_t mlen)
         for (size_t i = MY_CAVE_LEN; i < sizeof(cave); ++i) if (cave[i]) unser = 0;
         if (!leer && !unser) { snprintf(msg, mlen, "Ketten-Cave ist belegt und nicht unser Code"); return -1; }
     }
+
+    /* Die Seite muss ausfuehrbar sein, **bevor** der Aufruf dorthin zeigt. Bis zum 09.12.2026
+     * hat der Mod darauf gehofft, dass sie es schon ist: wr_checked schreibt im ersten Versuch
+     * ueber den Kern, und der umgeht den Seitenschutz, lockert ihn also nie. Gestern lief der
+     * Block trotzdem - vermutlich, weil das Handy-Payload die Seite fuer sein ncall ausfuehrbar
+     * gemacht hatte und unser Block Mitnutzer war. Allein ging es zweimal schief.
+     * Zurueckgesetzt wird das nicht: der Block muss ausfuehrbar bleiben, und was vorher dort
+     * stand, wissen wir nicht. */
+    if (kernel_mprotect(pid, (intptr_t)CODE_SEITE, CODE_SEITE_LEN,
+                        PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
+        snprintf(msg, mlen, "Seite %llx liess sich nicht ausfuehrbar machen",
+                 (unsigned long long)CODE_SEITE);
+        return -1;
+    }
+    out("Seite %llx auf lesen/schreiben/ausfuehren gesetzt",
+        (unsigned long long)CODE_SEITE);
 
     /* Erst die Daten, dann der Code: so laeuft der Block nie mit unklaren Werten an. */
     uint8_t daten[16] = {0};
