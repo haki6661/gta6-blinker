@@ -38,6 +38,14 @@ _Static_assert(BLINKER_DATEN + 20 <= ZUSTAND_VON + ZUSTAND_LEN, "the state does 
 _Static_assert(BLINKER_SPERRE >= ZUSTAND_VON && BLINKER_SPERRE < ZUSTAND_VON + ZUSTAND_LEN,
                "the lock must not overwrite the chain cave");
 _Static_assert(BLINKER_SPERRE % 4 == 0, "the lock must be aligned");
+/* The block's data are 20 bytes (fraction, state, run-on, deadline, announcement distance).
+ * The lock and the tick counter are passed in separately, so nothing but an assert keeps them
+ * out of those 20 bytes - and in v1.2 the announcement distance (DATEN+16) and the lock sat on
+ * the same address: the block overwrote its own lock with a distance, and the fraction never
+ * triggered. Found while driving, on 09.12.2026. */
+_Static_assert(BLINKER_SPERRE >= BLINKER_DATEN + 20, "the lock lies inside the block's data");
+_Static_assert(BLINKER_TAKT >= BLINKER_SPERRE + 4, "the tick counter lies on the lock");
+_Static_assert(BLINKER_TAKT + 4 <= ZUSTAND_VON + ZUSTAND_LEN, "the tick counter leaves our bss reservation");
 
 /* Length of the thread table of the measuring build: eight slots of 16 bytes each (id, count).
  * With the indicator, only the tick counter sits at the same address, the remaining bytes are free. */

@@ -32,7 +32,7 @@ bytes() {                # bytes <asm file> <address> [SYMBOL=value ...] -> hex 
   rm -rf "$t"
 }
 
-B=$(bytes blinker.S "$BLOCK" DATEN=0xEBC5520 TAKT=0xEBC5534 SPERRE=0xEBC5530 \
+B=$(bytes blinker.S "$BLOCK" DATEN=0xEBC5520 TAKT=0xEBC5538 SPERRE=0xEBC5534 \
           FEST=1 VOR_ABZUG="$ABZUG" VOR_NACHLAUF="$NACHLAUF")
 C=$(bytes cave.S "$CAVE" BLOCK="$BLOCK" LOCKFN="$LOCKFN")
 S=$(bytes site.S "$SITE" CAVE="$CAVE")

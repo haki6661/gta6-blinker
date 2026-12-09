@@ -68,7 +68,7 @@ _Static_assert((HOOK_SITE + 1) % 4 == 0, "the rel32 of the call site must lie at
 #define CAVE2_BIS   (IMG_BASE + 0x8F6B000ULL)
 #define MY_CAVE     CAVE2_VON                 /* our chain cave, 10 bytes */
 #define MY_CAVE_LEN 0x0A
-#define ZUSTAND_VON (IMG_BASE + 0x0E7C5520ULL) /* our 24 bytes of state in the bss padding */
+#define ZUSTAND_VON (IMG_BASE + 0x0E7C5520ULL) /* our 28 bytes of state in the bss padding */
 #define ZUSTAND_LEN 0x20
 /* The block has to be executable. It is .text, so it already is; the mod nevertheless sets the
  * page, because until 09.12.2026 it relied on another payload having done so. */
