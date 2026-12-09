@@ -18,8 +18,30 @@ on its own until GTA 6 is closed.
 
 ## Installation
 
-All you need is the finished file `gta6-blinker.elf` from the
-[Releases](../../releases) — nothing to build, nothing to install.
+**Two ways. Pick one — never both at once.**
+
+| | What it is | Best when |
+|---|---|---|
+| **XML patch** | `PPSA38500_gta6_blinker.xml`, applied by a patch loader at game start | You already use a patch loader such as ps-patch-system. **Recommended:** nothing is written into a running game, so the whole class of crashes that way cannot happen, it survives every game start, and you turn it on and off in the patch list |
+| **Payload** | `gta6-blinker.elf`, sent to the running game | You have no patch loader, or you want to change the threshold through a settings file |
+
+Both are in the [Releases](../../releases) and both contain the same block of code.
+
+### The XML patch
+
+**You already have a `PPSA38500.xml`** (from VI-Patch or other patches): open it, paste the whole
+content of `PPSA38500_gta6_blinker_block.xml` in just before the last line, `</Patch>`, save it,
+turn **Indicator follows the navigation** on in the patch list and restart the game.
+
+**You have no XML yet:** use `PPSA38500_gta6_blinker.xml` as your `PPSA38500.xml`. For
+ps-patch-system the folder is `/data/user/patches/xml_prospero/`. Turn the patch on and start
+the game.
+
+The threshold is fixed at 110 m in the patch and the run-on at one second; a patch cannot read a
+settings file. There is no log either. If you want to change the values, build it yourself with
+`tools/mkxml.sh` — the two numbers are at the top of that script.
+
+### The payload
 
 **Requirements**
 
@@ -64,26 +86,33 @@ on the console permanently, and a save game cannot be broken by the mod.
 
 ### What you should know first
 
-- **Load it alone.** This is the most important point, and it is worse than it looks. The
-  indicator puts code and data into the free rest of the code segment — RVA `0x8F69340`,
-  `0x8F69350`, `0x8F69360`, `0x8F69380` and `0x8F6A000` to `0x8F6A1F8`. The same bytes are
-  **assigned to other mods** in the shared memory map of [VI-Patch](https://github.com/ZiZc3/VI-Patch)
-  (`src/caves.map`):
+- **Where it lives, and what it cannot live with.** The mod needs 500 bytes of code and
+  24 bytes of state. Both sit in ranges picked from the modding scene's shared memory map,
+  `src/caves.map` in [VI-Patch](https://github.com/ZiZc3/VI-Patch):
 
-  | Our bytes (RVA) | Assigned there to |
-  |---|---|
-  | `0x8F69340`–`0x8F69360` | First person (camera cave) |
-  | `0x8F69380` | Own block loader |
-  | `0x8F6A000`–`0x8F6A1F8` | No clothing — and additionally claimed by rawaim |
-  | all of it | **CheatRunner** (`0x8F69300`–`0x8F6A7B0`) and GTA VI TR |
+  | Ours (RVA) | What for | Who else claims it |
+  |---|---|---|
+  | `0x8F6A940`–`0x8F6AB60` | code and chain cave | nothing in VI-Patch's map, and above CheatRunner's range |
+  | `0xE7C5518`–`0xE7C5600` | 24 bytes of state | nothing at all |
 
-  Meaning: **not together with VI-Patch**, not with anything built on its map, and
-  not with CheatRunner. In addition, LeonidaLoader and the `ncall` of gta6-phone also hang on the
-  script tick `0x707C1FB`. Whoever loads two of them at the same time overwrites each other.
+  So it **does** work together with VI-Patch and its patches, and with CheatRunner. It does
+  **not** work together with the mods that claim large parts of that area wholesale:
+  **ViceTuner** (and its frame generation), **LPZ Framegen**, **vice-mod-menu-ps5**, **rawaim**
+  and **GTA VI TR**. Every VI-Patch patch has the same limitation with those.
 
-  That it worked here anyway only means the other mods did not actually use their
-  spot. There is no relying on that. The clean way for a payload is its own
-  memory — see [open points](#what-is-still-missing).
+  In addition, the script tick `0x707C1FB` is also used by LeonidaLoader and by the `ncall` of
+  gta6-phone. Only one mod can have those five bytes.
+
+  Until 09.12.2026 this mod sat at `0x8F6A000` with its state at `0x8F69340` — bytes that belong
+  to First person, Own block loader, No clothing, rawaim and CheatRunner. It ran anyway, which
+  only means those mods did not actually use their spot. There was no relying on it.
+- **If your game shows distances in feet and miles, the threshold may be wrong.** The mod
+  compares the navigation's distance field against 110. Whether that field holds metres
+  regardless of the setting, or the number the game displays, is **not tested** — nobody has run
+  this with imperial units. If it turns out to be the displayed value, the mod would blink far
+  too late, about 34 m before the turn instead of 110. With the payload you can work around it
+  by putting `360` in the settings file; the XML patch would need rebuilding. See
+  [open points](#what-is-still-missing).
 - **Single player only.** Such an intervention has no business in GTA Online.
 - **No guarantee.** Writing code into a running game can crash it. With
   this mod it holds, but the responsibility is yours.
@@ -117,6 +146,17 @@ bash payload/build_wsl.sh
 The script first uses `tools/asm.sh` to build the game code from [`payload/asm/blinker.S`](payload/asm/blinker.S)
 into `payload/blinker.h` and then the payload. The results are `payload/gta6-blinker.elf` and
 the reader `payload/gta6-blinker-leser.elf`.
+
+The XML patch is built separately:
+
+```bash
+bash tools/mkxml.sh
+```
+
+That assembles the same block with the threshold and the run-on as immediates, assembles the
+chain cave and the five bytes of the call site **at their final addresses**, and writes the two
+XML files. Every jump distance comes from the assembler, none is computed by hand, and the
+script refuses to write anything if the block would run past its reservation.
 
 ## How it works
 
@@ -356,6 +396,15 @@ actually build in is under **MIT**:
 | `payload/main.c`, `payload/leser.c`, `payload/gemein.h` | **GPL-3.0-or-later** | The loader payload. It includes `<ps5/kernel.h>` from the ps5-payload-dev SDK, which is itself under GPL-3 — there is no other way. Whoever copies this part inherits the GPL. Whoever takes only the block or the knowledge does not |
 
 ## What is still missing
+
+**Imperial units are untested.** The threshold is compared against the navigation's distance
+field at `0xB30AD28`. If that field is the displayed value rather than metres, everything shifts
+by a factor of 3.28 for players who set feet and miles. The test is cheap: switch the game's
+measurement setting, drive to a turn and read the field with `gta6-blinker-leser.elf` — if the
+number jumps by about 3.28, it is the displayed value, and the mod has to scale it.
+
+**Nothing of the current state has run on a console.** The move to the new memory ranges, the XML
+patch and the one-second run-on are all built and checked at build time only.
 
 **Own memory instead of the shared rest.** The indicator sits in the free end of the
 code segment, and there every byte is assigned several times over (see above). VI-Patch does it right for

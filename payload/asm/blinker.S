@@ -94,7 +94,15 @@ _start:
     lock cmpxchg dword ptr ds:[SPERRE], ecx
     jne  raus                   /* someone is already in */
 
+    /* Two builds from this one source. The payload writes threshold and run-on into our bss
+     * before the block starts, and can change them later through the settings file. An XML patch
+     * writes code only and cannot write the bss, so there the two values are immediates - the
+     * patch is then fixed, and "off" is the patch list rather than a threshold of 0. */
+.ifdef FEST
+    mov  r10d, VOR_SCHWELLE
+.else
     mov  r10d, ds:[SCHWELLE]
+.endif
     test r10d, r10d
     je   fertig                 /* mod off */
     inc  dword ptr ds:[TAKT]
@@ -131,7 +139,11 @@ kein_soll:
     test eax, eax
     jnz  frist_pruefen
     mov  eax, ds:[SPIELZEIT]
+.ifdef FEST
+    add  eax, VOR_NACHLAUF
+.else
     add  eax, ds:[NACHLAUF]
+.endif
     jnz  frist_setzen
     inc  eax                    /* 0 means "no deadline", so step aside */
 frist_setzen:
