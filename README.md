@@ -101,14 +101,14 @@ on the console permanently, and a save game cannot be broken by the mod.
   the likely reading, not a measured one.
 
 - **Where it lives, and what it cannot live with.** The mod needs 541 bytes of code and
-  28 bytes of state. Both sit in ranges picked from the modding scene's shared memory map,
+  28 bytes of state; measuring takes up to 128 bytes more. Both sit in ranges picked from the modding scene's shared memory map,
   `src/caves.map` in [VI-Patch](https://github.com/ZiZc3/VI-Patch):
 
   | Ours (RVA) | What for | Who else claims it |
   |---|---|---|
   | `0x8F6A940`–`0x8F6AB60` | the block, 541 bytes | nothing in the map today, but [#178](https://github.com/ZiZc3/VI-Patch/issues/178) proposes the gyro's `.text2` for `0x8F6A940`–`0x8F6AB0A` — almost exactly these bytes |
   | `0x8F6AFE0`–`0x8F6B000` | the chain cave, 10 bytes | nothing — the gap between "Custom radio" and "Freecam" |
-  | `0xE7C5520`–`0xE7C5540` | 32 bytes of state, 28 used | nothing |
+  | `0xE7C5518`–`0xE7C5600` | the whole 232-byte gap: 28 bytes of state at `0xE7C5520`; the measuring mode (see below) keeps a thread table of up to 128 bytes at `0xE7C5540`, and the test builds use the bytes behind it | nothing |
 
   The three ranges are filed with that map in [PR #244](https://github.com/ZiZc3/VI-Patch/pull/244).
   Until it is merged they are claimed by this mod's own say-so only.
