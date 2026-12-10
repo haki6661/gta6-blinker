@@ -62,6 +62,7 @@ static uint8_t g_blinker[sizeof(BLINKER_CODE)];
 static const uint8_t *g_code = g_blinker;
 static size_t g_code_len = sizeof(BLINKER_CODE);
 
+#define UHR_WARTEN_S 120                    /* how long the install waits for a paused game */
 #define PROZENT_FILE OUT_DIR "/percent"
 #define MESS_FILE OUT_DIR "/measure"     /* present -> measuring build instead of indicator */
 #define PROZENT_STD 80u
@@ -234,22 +235,45 @@ static int einhaengen(pid_t pid, uint32_t abzug, char *msg, size_t mlen)
      * and the indicator would never go off again after the turn. Better not to hook
      * then. */
     if (!g_messen) {
-        uint32_t t0 = 0, t1 = 0;
-        if (rd(pid, SPIELZEIT, &t0, 4) != 0) {
-            snprintf(msg, mlen, "game time counter not readable - unchanged"); return -1;
-        }
-        usleep(300 * 1000);
-        if (rd(pid, SPIELZEIT, &t1, 4) != 0) {
-            snprintf(msg, mlen, "game time counter not readable - unchanged"); return -1;
-        }
-        const uint32_t gelaufen = t1 - t0;      /* u32, overflow-safe */
-        if (gelaufen < 150u || gelaufen > 600u) {
-            out("Game time %llx: %u -> %u, advanced by %u in 300 ms - not a clock",
-                (unsigned long long)SPIELZEIT, t0, t1, gelaufen);
-            snprintf(msg, mlen,
-                     "game time counter does not run as expected (%u instead of ~300 in 300 ms) -"
-                     " wrong game version? Not hooked", gelaufen);
-            return -1;
+        /* A counter that stands still is not a wrong address: the game is paused, in a menu,
+         * or in the background - as it always is when this payload is started from Payload
+         * Manager on the console itself. So wait for it instead of giving up: up to
+         * UHR_WARTEN_S seconds, measuring once a second. A counter that moves, but not like
+         * a clock, is still refused at once. */
+        uint32_t gelaufen = 0; int gesagt = 0;
+        for (int versuch = 0; ; ++versuch) {
+            uint32_t t0 = 0, t1 = 0;
+            if (rd(pid, SPIELZEIT, &t0, 4) != 0) {
+                snprintf(msg, mlen, "game time counter not readable - unchanged"); return -1;
+            }
+            usleep(300 * 1000);
+            if (rd(pid, SPIELZEIT, &t1, 4) != 0) {
+                snprintf(msg, mlen, "game time counter not readable - unchanged"); return -1;
+            }
+            gelaufen = t1 - t0;                 /* u32, overflow-safe */
+            if (gelaufen >= 150u && gelaufen <= 600u) break;
+            if (gelaufen != 0) {
+                out("Game time %llx: %u -> %u, advanced by %u in 300 ms - not a clock",
+                    (unsigned long long)SPIELZEIT, t0, t1, gelaufen);
+                snprintf(msg, mlen,
+                         "game time counter does not run as expected (%u instead of ~300 in 300 ms) -"
+                         " wrong game version? Not hooked", gelaufen);
+                return -1;
+            }
+            if (versuch >= UHR_WARTEN_S) {
+                out("Game time %llx stood still at %u for %d s - the game stayed paused",
+                    (unsigned long long)SPIELZEIT, t1, UHR_WARTEN_S);
+                snprintf(msg, mlen, "the game stayed paused for %d s - not hooked. Load again while playing",
+                         UHR_WARTEN_S);
+                return -1;
+            }
+            if (!gesagt) {
+                gesagt = 1;
+                out("Game time %llx stands still at %u - the game is paused or in the background, waiting up to %d s",
+                    (unsigned long long)SPIELZEIT, t1, UHR_WARTEN_S);
+                notify("Indicators: waiting for the game to run (paused or in the background) - go back into the game");
+            }
+            usleep(700 * 1000);
         }
         out("Game time running: advanced %u milliseconds in 300 ms", gelaufen);
     }

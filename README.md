@@ -157,6 +157,7 @@ on the console permanently, and a save game cannot be broken by the mod.
 | Notification "GTA 6 is not running" | The game was not open. The payload waits up to ten minutes for it |
 | Notification appears, but it never blinks | Up to v1.2.1: the game had blocked the indicators of that car (see above), take v1.2.2. If it still happens, stay in the car, run `gta6-blinker-leuchten.elf` and send `/data/gta6-blinker/leuchten.log` in an issue. Or v1.2, whose fraction never triggered: take v1.2.1. Or the wrong game version: check that it is **01.002.001** |
 | "code could not be written" | That is v1.2's payload, which could not install at all. Take v1.2.1 |
+| "waiting for the game to run" | The game is paused, in a menu or in the background. Go back into the game; the mod hooks by itself within two minutes. Up to v1.2.3 it gave up at once with "game time counter does not run as expected" |
 | "page ... could not be made executable" | Seen once, cause unknown. Nothing was written; load the payload again |
 | It blinks once and then no more | Another mod has laid itself over the same spot |
 | The game crashes | A second mod at the same spot, or loaded too early (wait the two minutes) |
@@ -356,8 +357,11 @@ Counting is done in **real game time**, not in ticks: the mod reads the game's m
 counter at `0xEB99610`. A tick counter would not be time, because the hook site runs
 between 640 and 1400 times per second depending on load — the same counter value would be 0.4
 seconds once and 1.6 seconds another time. When hooking, the payload reads the counter twice 300 ms apart;
-if it does not run like a clock, it **does not hook at all**, because then the indicator would
-never go off again after the turn.
+if it moves but not like a clock, it **does not hook at all**, because then the indicator would
+never go off again after the turn. If it stands still, the game is paused or in the
+background - as it always is when the payload is started from Payload Manager on the console
+itself. Since v1.2.4 the payload then waits up to two minutes for the game to run again
+(notification "waiting for the game to run") and hooks as soon as it does.
 
 
 
